@@ -4,7 +4,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "412"
+        version = "413"
     }
 }
 
@@ -72,13 +72,14 @@ end
 
 local function loadAccess(stage)
     local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
-    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "preset-1"}, stage)
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-1"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
     return auth.new(data)
 end
 
 local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 local authSession
+local activePlan
 
 local months = {
     "January", "February", "March", "April", "May", "June",
@@ -198,8 +199,8 @@ local function createSplash()
     -- clipping frame, so the loading card remains readable during the reveal.
     function splash:requestKey(state)
         local ban = state.ban
-        local blocked = ban ~= nil
-        local height = blocked and 280 or 190
+        local blocked = ban ~= nil or state.status == "terminated"
+        local height = blocked and 280 or 242
         local extra = height + 10
         local groupScale = make("UIScale", stack, {Scale = 1})
         local function fit()
@@ -225,7 +226,7 @@ local function createSplash()
                 TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
             })
         end
-        caption("Access key", 14)
+        caption(blocked and "Access restricted" or "Premium key", 14)
         local input = make("TextBox", drawer, {
             Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
             BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
@@ -277,15 +278,19 @@ local function createSplash()
                 ScrollingDirection = Enum.ScrollingDirection.Y,
                 CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
             })
-            local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
-            if reason == "" then
-                reason = "No reason given."
-            end
-            local notice = "User is banned from using this loader.\nReason: " .. reason
-            if ban.UnbanDate then
-                notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
+            local notice
+            if ban then
+                local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
+                if reason == "" then reason = "No reason given." end
+                notice = "User is banned from using this loader.\nReason: " .. reason
+                if ban.UnbanDate then
+                    notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
+                else
+                    notice ..= "\nThis ban is permanent."
+                end
             else
-                notice ..= "\nThis ban is permanent."
+                notice = "This key is assigned to another Roblox account. "
+                    .. "Your session has ended. Reload the script to continue."
             end
             make("TextLabel", message, {
                 Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -295,29 +300,40 @@ local function createSplash()
             })
         else
             local enter = action("Enter", true)
+            local free = action("Use free version", false)
+            free.Position = dim(0, 20, 1, -114)
+            free.Size = dim(1, -40, 0, 42)
+            free.BackgroundColor3 = Color3.fromHex("302B42")
+            free.TextColor3 = Color3.fromHex("E5DBFF")
             local hint = caption(state.remaining == 1 and "1 attempt remaining"
                 or tostring(state.remaining) .. " attempts remaining", 93)
             hint.TextColor3 = Color3.fromHex("B7B3C5")
             hint.TextSize = 13
             local pending = false
 
-            local function submit()
+            local function submit(useFree)
                 if resolved or pending then return end
                 local key = input.Text:match("^%s*(.-)%s*$")
-                if key == "" then
+                if not useFree and key == "" then
                     hint.Text = "Enter a key to continue."
                     return
                 end
                 pending = true
                 input.TextEditable = false
-                enter.Text = "Checking..."
-                hint.Text = "Checking key"
-                local ok, reply = pcall(authSession.CheckKey, authSession, key)
+                hint.Text = "Checking access..."
+                local ok, reply
+                if useFree then
+                    ok, reply = pcall(authSession.UseFree, authSession)
+                else
+                    ok, reply = pcall(authSession.CheckKey, authSession, key)
+                end
                 if not ok then reply = {status = "unavailable"} end
                 if resolved then return end
 
-                if reply.status == "accepted" then
-                    finish("accepted")
+                if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
+                    enter:Destroy()
+                    free:Destroy()
+                    finish(reply)
                     return
                 end
                 pending = false
@@ -328,8 +344,6 @@ local function createSplash()
                 if reply.status == "locked" then
                     hint.Text = "Too many attempts. Unloading..."
                     finish("limit")
-                elseif reply.status == "banned" then
-                    finish(reply)
                 elseif reply.status == "invalid" then
                     input.Text = ""
                     hint.Text = reply.remaining == 1 and "Invalid key. 1 attempt left."
@@ -338,12 +352,13 @@ local function createSplash()
                     hint.Text = "Key verification unavailable."
                 end
             end
-            enter.Activated:Connect(submit)
+            enter.Activated:Connect(function() submit(false) end)
+            free.Activated:Connect(function() submit(true) end)
             input.FocusLost:Connect(function(pressedEnter)
                 animate(border, 0.16, {Color = Color3.fromHex("393745")})
-                if pressedEnter then submit() end
+                if pressedEnter then submit(false) end
             end)
-            input.ReturnPressedFromOnScreenKeyboard:Connect(submit)
+            input.ReturnPressedFromOnScreenKeyboard:Connect(function() submit(false) end)
         end
 
         animate(stack, 0.36, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
@@ -406,24 +421,28 @@ local failure
 local function authorize()
     authSession = loadAccess(stage)
     local state = authSession:Status()
-    if state.status == "ready" or state.status == "banned" then
-        stage("Access", state.ban and "Access restricted" or "Redeem your key below")
-        local result = splash:requestKey(state)
-        if result == "accepted" then return true end
-        if type(result) ~= "table" then return false end
-        state = result
-        if state.status == "banned" then
-            splash:update("Access", "Access restricted", started, total)
-            splash:requestKey(state)
+    stage("Access", state.ban and "Access restricted" or "Choose your plan")
+    while true do
+        if state.status == "banned" or state.status == "terminated" then
+            local message = state.status == "banned" and "Access restricted" or "Session terminated"
+            splash:update("Access", message, started, total)
+            splash:requestKey(state) -- Only Unload is available.
             return false
         end
+        if state.status ~= "ready" then return false end
+
+        local result = splash:requestKey(state)
+        if type(result) ~= "table" then return false end
+        if result.status == "accepted" and (result.plan == "Free" or result.plan == "Premium") then
+            state = authSession:Status()
+            if state.status == "ready" then
+                activePlan = result.plan
+                return true
+            end
+        else
+            state = result
+        end
     end
-    local messages = {
-        locked = "Too many attempts.",
-        unconfigured = "No preset keys configured."
-    }
-    failure = messages[state.status] or "Key check unavailable."
-    error(failure, 0)
 end
 
 local function start()
@@ -484,6 +503,32 @@ local function start()
     --============================================================
 
     Window.ScreenGui.Enabled = false
+    Window.Plan = activePlan
+
+    -- Keep plan status visible when changing the title, switching tabs or collapsing.
+    local title = Window.TitleLabel
+    title.Position = UDim2.fromOffset(29, 6)
+    title.Size = UDim2.new(1, -32, 0, 28)
+    local planLabel = Instance.new("TextLabel")
+    planLabel.Name = "PlanStatus"
+    planLabel.Position = UDim2.fromOffset(29, 33)
+    planLabel.Size = UDim2.new(1, -32, 0, 18)
+    planLabel.BackgroundTransparency = 1
+    planLabel.Font = Enum.Font.GothamMedium
+    planLabel.TextSize = 12
+    planLabel.TextXAlignment = Enum.TextXAlignment.Left
+    planLabel.Text = activePlan .. " plan"
+    planLabel.Parent = title.Parent
+    Window:_bindColor(planLabel, "TextColor3", "TextMuted")
+
+    local function libraryInfo()
+        return "Version: " .. AreumUI.Version
+            .. "\nDeveloper: Areum"
+            .. "\nPlan: " .. activePlan
+            .. "\nTheme: " .. Window:GetTheme()
+            .. "\nStatus: Loaded"
+    end
+
     stage("Interface", "Building navigation")
     local Home = Window:CreateTab("Home", "Home")
     local General = Window:CreateTab("General", "Grid")
@@ -509,10 +554,7 @@ local function start()
     local Status = Home:CreateInfoBox({
         Name = "Library Information",
 
-        Text = "Version: " .. AreumUI.Version
-            .. "\nDeveloper: Areum"
-            .. "\nTheme: " .. Window:GetTheme()
-            .. "\nStatus: Loaded"
+        Text = libraryInfo()
     })
 
     Home:CreateSection("Navigation")
@@ -798,8 +840,7 @@ local function start()
             end
             backgroundInput.Text = ""
 
-            Status.Text = "Version: " .. AreumUI.Version
-                .. "\nDeveloper: Areum\nTheme: " .. name .. "\nStatus: Loaded"
+            Status.Text = libraryInfo()
         end
     })
 

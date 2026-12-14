@@ -3,8 +3,8 @@
 local Data = {}
 
 Data.AvailableKeys = {
-    -- "AREUM-EXAMPLE-001",
-    -- "AREUM-EXAMPLE-002",
+    {"Admin", 6050294663},
+    {"PLUS-x0dt-9wxq-9ld0", 6050294663}
 }
 
 Data.BannedIds = {
