@@ -1,10 +1,10 @@
--- Areum UI 4.1.0 | Client-side Luau
+-- Areum UI 407 | Client-side Luau
 -- This module exports AreumUI. Load the module before creating a window.
 -- Window methods manage navigation and visibility. Tab methods create controls.
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "407",
+    Version = "408",
     Themes = {},
     Icons = {},
 }
@@ -263,8 +263,8 @@ end
 
 local paths = {
     Home = {{2, 11, 12, 3, 22, 11}, {5, 9, 5, 21, 10, 21, 10, 14, 14, 14, 14, 21, 19, 21, 19, 9}},
-    Grid = {{3, 3, 10, 3, 10, 10, 3, 10, 3, 3}, {14, 3, 21, 3, 21, 10, 14, 10, 14, 3}, {3, 14, 10, 14, 10, 21, 3, 21, 3, 14}, {14, 14, 21, 14, 21, 21, 14, 21, 14, 14}},
-    Settings = {{3, 6, 8, 6}, {12, 6, 21, 6}, {8, 4, 12, 4, 12, 8, 8, 8, 8, 4}, {3, 17, 13, 17}, {17, 17, 21, 17}, {13, 15, 17, 15, 17, 19, 13, 19, 13, 15}},
+    Grid = {}, -- Four rounded outlines, drawn below.
+    Settings = {{3, 7, 6, 7}, {12, 7, 21, 7}, {3, 17, 12, 17}, {18, 17, 21, 17}},
     User = {{4, 21, 4, 18, 8, 14, 16, 14, 20, 18, 20, 21}},
     Eye = {{2, 12, 6, 7, 12, 5, 18, 7, 22, 12, 18, 17, 12, 19, 6, 17, 2, 12}},
     Folder = {{3, 5, 10, 5, 13, 8, 21, 8, 21, 20, 3, 20, 3, 5}},
@@ -306,6 +306,66 @@ for name in pairs(paths) do
     AreumUI.Icons[name] = name
 end
 
+-- Inset each bend and sample a short quadratic curve. Straight lines
+-- (including snowflake arms) still use just one rounded segment.
+local function drawPath(box, path, color, size)
+    local thickness = math.clamp(size / 17, 1, 1.4)
+    local function segment(a, b)
+        local d = b - a
+        if d.Magnitude < 0.01 then
+            return
+        end
+
+        local mid = (a + b) / 48
+        rounded(create("Frame", box, {
+            AnchorPoint = center,
+            Position = fromScale(mid.X, mid.Y),
+            Size = udim2(d.Magnitude / 24, 1, 0, thickness),
+            Rotation = math.deg(math.atan2(d.Y, d.X)),
+            BackgroundColor3 = color,
+            BackgroundTransparency = 0
+        }), 8)
+    end
+
+    local points = {}
+    for i = 1, #path, 2 do
+        table.insert(points, Vector2.new(path[i], path[i + 1]))
+    end
+
+    local closed = points[1] == points[#points]
+    if closed then
+        table.remove(points)
+    end
+
+    local start, last
+    for i, point in ipairs(points) do
+        local before = points[i - 1] or (closed and points[#points])
+        local after = points[i + 1] or (closed and points[1])
+        if before and after then
+            local incoming, outgoing = before - point, after - point
+            local radius = math.min(1.9, incoming.Magnitude * 0.4, outgoing.Magnitude * 0.4)
+            local a = point + incoming.Unit * radius
+            local b = point + outgoing.Unit * radius
+            local midpoint = (a + point * 2 + b) / 4
+            if last then
+                segment(last, a)
+            end
+            start = start or a
+            segment(a, midpoint)
+            segment(midpoint, b)
+            last = b
+        else
+            if last then
+                segment(last, point)
+            end
+            last = point
+        end
+    end
+    if closed then
+        segment(last, start)
+    end
+end
+
 local function icon(parent, name, size, color)
     local image = formatAssetId(name)
     local box = create("Frame", parent, {
@@ -323,31 +383,35 @@ local function icon(parent, name, size, color)
         })
         return box
     end
-    local ring = rings[name]
-    if ring then
-        local circle = rounded(create("Frame", box, {
+    local function outline(x, y, diameter, radius)
+        local shape = rounded(create("Frame", box, {
             AnchorPoint = center,
-            Position = fromScale(ring[1] / 24, ring[2] / 24),
-            Size = fromScale(ring[3] / 24, ring[3] / 24)
-        }), 100)
-        create("UIStroke", circle, {
+            Position = fromScale(x / 24, y / 24),
+            Size = fromScale(diameter / 24, diameter / 24)
+        }), radius)
+        create("UIStroke", shape, {
             Color = color,
-            Thickness = 1.6
+            LineJoinMode = Enum.LineJoinMode.Round,
+            Thickness = math.clamp(size / 17, 1, 1.4)
         })
     end
-    for _, path in ipairs(paths[name] or paths.Grid) do
-        for i = 1, #path - 2, 2 do
-            local x, y = path[i], path[i + 1]
-            local dx, dy = path[i + 2] - x, path[i + 3] - y
-            create("Frame", box, {
-                AnchorPoint = center,
-                Position = fromScale((x + dx / 2) / 24, (y + dy / 2) / 24),
-                Size = udim2(math.sqrt(dx * dx + dy * dy) / 24, 1, 0, size < 14 and 1 or 2),
-                Rotation = math.deg(math.atan2(dy, dx)),
-                BackgroundColor3 = color,
-                BackgroundTransparency = 0
-            })
+
+    local preset = paths[name] and name or "Grid"
+    if preset == "Grid" then
+        for _, x in ipairs({6.5, 17.5}) do
+            for _, y in ipairs({6.5, 17.5}) do
+                outline(x, y, 7.5, 2)
+            end
         end
+    elseif preset == "Settings" then
+        outline(9, 7, 6, 100)
+        outline(15, 17, 6, 100)
+    elseif rings[preset] then
+        local ring = rings[preset]
+        outline(ring[1], ring[2], ring[3], 100)
+    end
+    for _, path in ipairs(paths[preset]) do
+        drawPath(box, path, color, size)
     end
     return box
 end
@@ -539,7 +603,8 @@ function Window:_connectInput()
     end)
 
     self:_connect(UserInputService.InputBegan, function(input, used)
-        if not used and not UserInputService:GetFocusedTextBox() and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.ToggleKey then
+        if self.ScreenGui.Enabled and not used and not UserInputService:GetFocusedTextBox()
+            and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.ToggleKey then
             self:Toggle()
         end
     end)
@@ -598,7 +663,7 @@ function Window:CreateMobileButton(options)
         Position = options.Position or udim2(0, 14, 0.5, 0),
         Size = fromOffset(size, size),
         ZIndex = 30,
-        Font = Enum.Font.GothamBold,
+        Font = Enum.Font.Gotham,
         TextSize = 18
     }))
     button.UICorner.CornerRadius = UDim.new(0, options.Radius or 13)
