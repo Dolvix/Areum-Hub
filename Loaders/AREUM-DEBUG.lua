@@ -1,7 +1,7 @@
 --[[
     ==========================================================
                          AREUM HUB
-                         Version 4.0.2
+                         Version 4.1.0
     ==========================================================
 ]]
 
@@ -9,9 +9,9 @@
 -- LOAD LIBRARY
 --============================================================
 
-local URL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Areum-UI-Library-V4.lua"
+local URL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY-V403.lua"
 
-local ExpectedVersion = "4.0.2"
+local ExpectedVersion = "4.1.0"
 
 local function LoadLibrary()
     print("[AreumUI] Downloading library...")
@@ -104,7 +104,9 @@ local Window = AreumUI:CreateWindow({
     ReplaceExisting = true,
 
     CustomBackground = "",
-    BackgroundTransparency = 0.91,
+    BackgroundTransparency = 0.65,
+    SnowEnabled = true,
+    SnowCount = 24,
 
     DisplayOrder = 9999999,
 
@@ -128,11 +130,12 @@ local Window = AreumUI:CreateWindow({
 -- TABS
 --============================================================
 
-local Home = Window:CreateTab("Home")
-local General = Window:CreateTab("General")
-local Components = Window:CreateTab("Components")
-local Appearance = Window:CreateTab("Appearance")
-local Settings = Window:CreateTab("Settings")
+local Home = Window:CreateTab("Home", "Home")
+local General = Window:CreateTab("General", "Grid")
+local Components = Window:CreateTab("Components", "Code")
+local Appearance = Window:CreateTab("Appearance", "Sun")
+local Themes = Window:CreateTab("Themes", "Diamond")
+local Settings = Window:CreateTab("Settings", "Settings")
 
 --============================================================
 -- HOME
@@ -148,7 +151,7 @@ Home:CreateInfoBox({
         .. "your interface using the sidebar."
 })
 
-Home:CreateInfoBox({
+local Status = Home:CreateInfoBox({
     Name = "Library Information",
 
     Text = "Version: " .. AreumUI.Version
@@ -433,6 +436,7 @@ Appearance:CreateTextBox({
     end
 })
 
+local backgroundChoice
 local Background = Appearance:CreateTextBox({
     Name = "Background ID",
 
@@ -440,6 +444,7 @@ local Background = Appearance:CreateTextBox({
 
     Callback = function(Text)
         Window:UpdateBackground(Text)
+        backgroundChoice:Set(Window.CustomBackground == "" and "Follow theme" or "Custom", true)
     end
 })
 
@@ -448,7 +453,7 @@ local Transparency = Appearance:CreateSlider({
 
     Min = 0,
     Max = 100,
-    Default = 91,
+    Default = 65,
 
     Step = 1,
     Suffix = "%",
@@ -465,7 +470,8 @@ Appearance:CreateButton({
         Background.Text = ""
 
         Window:UpdateBackground("")
-        Transparency:Set(91)
+        backgroundChoice:Set("Follow theme", true)
+        Transparency:Set(65)
     end
 })
 
@@ -477,16 +483,86 @@ Appearance:CreateToggle({
     Default = true,
 
     Callback = function(Value)
-        Window.Animations = Value
+        Window:SetAnimations(Value)
     end
 })
 
-Appearance:CreateInfoBox({
-    Name = "Available Themes",
+Appearance:CreateSection("Navigation icons")
 
-    Text = "Violet, Ocean, Crimson, Sakura, Noise, Void and Xmas."
-        .. "\nTheme selection is configured during window creation."
+local icons = {}
+for name in pairs(AreumUI.Icons) do
+    table.insert(icons, name)
+end
+table.sort(icons)
+
+Appearance:CreateDropdown({
+    Name = "Home icon",
+    Items = icons,
+    Default = "Home",
+    Callback = function(value)
+        Home:SetIcon(value)
+    end
 })
+
+-- THEME AND BACKGROUND PRESETS
+
+Themes:CreateSection("Theme")
+local names = Window:GetThemes()
+local presets = table.clone(names)
+table.insert(presets, 1, "Follow theme")
+table.insert(presets, "Custom")
+
+backgroundChoice = Themes:CreateDropdown({
+    Name = "Artwork",
+    Items = presets,
+    Default = "Follow theme",
+    Callback = function(value)
+        if value == "Custom" then
+            Window:SelectTab("Appearance")
+            Background:CaptureFocus()
+            return
+        end
+        Background.Text = ""
+        if value == "Follow theme" then
+            Window:ResetBackground()
+        else
+            Window:SetBackgroundPreset(value)
+        end
+    end
+})
+
+local function applyTheme(name)
+    Window:SetTheme(name)
+    Status.Text = "Version: " .. AreumUI.Version
+        .. "\nDeveloper: Areum\nTheme: " .. name .. "\nStatus: Loaded"
+end
+
+local selector = Themes:CreateDropdown({
+    Name = "Interface",
+    Items = names,
+    Default = Window:GetTheme(),
+    Callback = applyTheme
+})
+
+Themes:CreateToggle({
+    Name = "Snowfall on Xmas",
+    Default = true,
+    Callback = function(value)
+        Window:SetSnowEnabled(value)
+    end
+})
+
+Themes:CreateSection("Color presets")
+for _, name in ipairs(names) do
+    Themes:CreateSystemButton({
+        Name = name,
+        Color = AreumUI.Themes[name].Accent,
+        Callback = function()
+            selector:Set(name, true)
+            applyTheme(name)
+        end
+    })
+end
 
 --============================================================
 -- SETTINGS
@@ -494,7 +570,8 @@ Appearance:CreateInfoBox({
 
 Settings:CreateSection("Interface")
 
-Settings:CreateToggle({
+local floating
+floating = Settings:CreateToggle({
     Name = "Floating Button",
 
     Default = Window.MobileButton ~= nil,
@@ -517,6 +594,7 @@ Settings:CreateToggle({
             if game:GetService("UserInputService").KeyboardEnabled then
                 Window.MobileButton.Visible = false
             else
+                floating:Set(true, true)
                 warn("[AreumUI] Floating button retained for touch access.")
             end
         end
@@ -545,6 +623,11 @@ Settings:CreateDropdown({
 })
 
 Settings:CreateSection("Window Controls")
+
+Settings:CreateButton({
+    Name = "Collapse to title bar",
+    Callback = function() Window:Collapse() end
+})
 
 Settings:CreateButton({
     Name = "Return to Home",
