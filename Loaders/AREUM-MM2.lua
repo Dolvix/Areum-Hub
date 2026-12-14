@@ -2482,11 +2482,6 @@ local function buildVisuals(Visuals)
         Default = false,
     })
 
-    visual(Visuals, "esp_bodies", "Toggle", {
-        Name = "ESP Bodies",
-        Default = false,
-    })
-
     visual(Visuals, "esp_gun", "Toggle", {
         Name = "ESP Gun",
         Default = false,
