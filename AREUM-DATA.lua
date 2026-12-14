@@ -6,7 +6,7 @@ Data.AvailableKeys = {
 
 Data.BannedIds = {
     {
-        User = 112,
+        User = 6050294663,
         Reason = "Breaking Areum Hub's ToS.",
         UnbanDate = 1798290000, -- Unix
     },
