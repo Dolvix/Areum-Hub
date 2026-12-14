@@ -1648,10 +1648,10 @@ local function buildAutofarm(Autofarm)
     Autofarm:CreateInfoBox({
         Name = "Autofarm Info",
         Text = [[
-        The autofarm will automatically collect coins and event currency for you.
-        You can configure the amount of coins to farm, the method of farming, and whether to reset or attack other players when finished.
-        Please note that some features are only available for Premium users ⭐
-        Have a nice farm!
+            The autofarm will automatically collect coins and event currency for you.
+            You can configure the amount of coins to farm, the method of farming.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice farm!
         ]]
     })
 
@@ -1794,10 +1794,10 @@ local function buildGeneral(General)
     General:CreateInfoBox({
         Name = "General Info",
         Text = [[
-        General tab is used for basic gameplay.
-        Don't abuse features too much (please).
-        Please note that some features are only available for Premium users ⭐
-        Have a nice gameplay experience!
+            General tab is used for basic gameplay.
+            Don't abuse features too much (please).
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
         ]]
     })
 
@@ -1904,9 +1904,9 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Player Tab Info",
         Text = [[
-        Player tab is used for character configuration.
-        Please note that some features are only available for Premium users ⭐
-        Have a nice gameplay experience!
+            Player tab is used for character configuration.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
         ]]
     })
 
@@ -1930,8 +1930,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Anti-kick Note:",
         Text = [[
-        This setting will try to prevent you from being kicked.
-        It tries to minimize coin collection to prevent position mismatches.
+            This setting will try to prevent you from being kicked.
+            It tries to minimize coin collection to prevent position mismatches.
         ]]
     })
 
@@ -1950,8 +1950,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Safe Noclip Note:",
         Text = [[
-        This setting will try to prevent you from falling out of the map.
-        Can break on game updates ⚠
+            This setting will try to prevent you from falling out of the map.
+            Can break on game updates ⚠
         ]]
     })
 
@@ -1972,8 +1972,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "WARNING:",
         Text = [[
-        Playing on high speed may result kick.
-        Avoid collecting coins on high speeds!
+            Playing on high speed may result kick.
+            Avoid collecting coins on high speeds!
         ]]
     })
 
@@ -2151,7 +2151,7 @@ local function buildInterface(AreumUI)
     local Home = Window:CreateTab("Home", "Home")
     local Autofarm = Window:CreateTab("Autofarm", "Grid")
     local General = Window:CreateTab("General", "Code")
-    local PlayerTab = Window:CreateTab("PlayerTab", "User")
+    local PlayerTab = Window:CreateTab("Player", "User")
     local Appearance = Window:CreateTab("Appearance", "Sun")
     local Settings = Window:CreateTab("Settings", "Settings")
 
