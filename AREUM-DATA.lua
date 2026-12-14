@@ -5,11 +5,11 @@ Data.AvailableKeys = {
 }
 
 Data.BannedIds = {
-    {
+    --[[{
         User = 6050294663,
         Reason = nil,
         UnbanDate = -1, -- Unix
-    },
+    },]]
 }
 
 return Data
