@@ -1938,7 +1938,7 @@ local function buildPlayerTab(PlayerTab)
         Default = false,
     })
 
-    setting(PlayerTab, "noclip", "Toggle", {
+    setting(PlayerTab, "safe_noclip", "Toggle", {
         Name = "Safe Noclip ⭐",
         Default = false,
     })
