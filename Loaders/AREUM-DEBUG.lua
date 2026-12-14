@@ -75,7 +75,122 @@ local function loadAccess(stage)
     local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
     local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-1"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
-    return auth.new(data)
+    return auth, data
+end
+
+-- Loader-only storage. Change these names here, without editing the UI module.
+-- Files are relative to the host's file workspace and isolated by Roblox account.
+local Storage = {
+    Root = "AreumHub",
+    Profiles = "Configs",
+    KeyFile = "premium-key.json",
+    DefaultName = "Default",
+}
+
+local json = game:GetService("HttpService")
+local account = tostring(game:GetService("Players").LocalPlayer.UserId)
+local userFolder = Storage.Root .. "/" .. account
+local configFolder = userFolder .. "/" .. Storage.Profiles
+local keyPath = userFolder .. "/" .. Storage.KeyFile
+local canStore = type(isfile) == "function" and type(readfile) == "function"
+    and type(writefile) == "function" and type(makefolder) == "function"
+    and type(isfolder) == "function" and type(delfile) == "function"
+local canManage = canStore and type(listfiles) == "function"
+local keyWarning
+
+local function ensureFolders()
+    for _, folder in ipairs({Storage.Root, userFolder, configFolder}) do
+        if not isfolder(folder) then makefolder(folder) end
+    end
+end
+
+local function readJson(path)
+    local contents = readfile(path)
+    assert(type(contents) == "string" and #contents <= 1048576, "Invalid file size")
+    local value = json:JSONDecode(contents)
+    assert(type(value) == "table", "Invalid JSON record")
+    return value
+end
+
+-- Read back writes before removing a rename source. Roll back failed overwrites.
+local function writeJson(path, value)
+    local encoded = json:JSONEncode(value)
+    assert(#encoded <= 1048576, "File too large")
+    ensureFolders()
+    local previous = isfile(path) and readfile(path)
+    local ok = pcall(function()
+        writefile(path, encoded)
+        assert(readfile(path) == encoded)
+    end)
+    if not ok then
+        if previous then
+            pcall(writefile, path, previous)
+        elseif isfile(path) then
+            pcall(delfile, path)
+        end
+        error("Unable to verify the saved file.", 0)
+    end
+end
+
+local function forgetKey()
+    if isfile(keyPath) then
+        delfile(keyPath)
+        assert(not isfile(keyPath), "Key removal failed")
+    end
+end
+
+local function rememberKey(key)
+    if not canStore then return end
+    local ok = pcall(writeJson, keyPath, {userId = account, key = key})
+    if not ok then keyWarning = "Could not save your Premium key." end
+end
+
+-- A cache miss or revoked key must not cost a manual attempt. Check a fresh
+-- session against the current data, never a saved plan or access flag.
+local function resumePremium(auth, data)
+    if not canStore then return false end
+    local ok, valid = pcall(function()
+        if not isfile(keyPath) then return false end
+        local saved = readJson(keyPath)
+        if saved.userId == account and type(saved.key) == "string" then
+            local result = auth.new(data):CheckKey(saved.key)
+            if result.status == "accepted" and result.plan == "Premium" then
+                return true
+            end
+        end
+        forgetKey()
+        return false
+    end)
+    if not ok then keyWarning = "Saved key unavailable. Redeem it again." end
+    return ok and valid == true
+end
+
+-- Only a single filename is accepted. Paths cannot escape the profile directory.
+local function cleanName(value)
+    if type(value) ~= "string" then return nil end
+    local name = value:match("^%s*(.-)%s*$")
+    if name == "" or #name > 64 or name:find('[%c<>:"/\\|?*%.]') then return nil end
+    local upper = name:upper()
+    if upper == "CON" or upper == "PRN" or upper == "AUX" or upper == "NUL"
+        or upper:match("^COM%d$") or upper:match("^LPT%d$") then return nil end
+    return name
+end
+
+local function configPath(name)
+    return configFolder .. "/" .. assert(cleanName(name), "Invalid profile name") .. ".json"
+end
+
+local function listConfigs()
+    ensureFolders()
+    local names = {}
+    for _, path in ipairs(listfiles(configFolder)) do
+        local name = path:gsub("\\", "/"):match("([^/]+)%.json$")
+        if name and cleanName(name) == name and isfile(configPath(name)) then
+            table.insert(names, name)
+        end
+    end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
 end
 
 local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
@@ -190,8 +305,9 @@ local function createAccessButtons(drawer, blocked)
 end
 
 -- The modal belongs to the current ScreenGui, so replacing the GUI also removes it.
--- Only a deliberate press on End session runs the destructive callback.
-local function confirmExit(gui, onConfirm, onCancel, motion)
+-- The same modal confirms session exits and removal of saved files.
+local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
+    prompt = prompt or {}
     if gui:FindFirstChild("ConfirmExit") then return end
 
     local overlay = make("TextButton", gui, {
@@ -228,13 +344,13 @@ local function confirmExit(gui, onConfirm, onCancel, motion)
         })
     end
 
-    message("End this session?", 20, 28, 19, "FAF8FF", Enum.Font.GothamBold)
-    message("Areum Hub will close. You will need to run the loader again to start a new session.",
+    message(prompt.title or "End this session?", 20, 28, 19, "FAF8FF", Enum.Font.GothamBold)
+    message(prompt.description or "Areum Hub will close. You will need to run the loader again to start a new session.",
         57, 78, 14, "CECADB", Enum.Font.Gotham)
 
     local half = dim(0.5, -25, 0, 44)
     local cancel = createAction(card, "Cancel", dim(0, 20, 1, -64), half, "353140", "FAF8FF")
-    local confirm = createAction(card, "End session", dim(0.5, 5, 1, -64), half, "B32940", "FFFFFF")
+    local confirm = createAction(card, prompt.action or "End session", dim(0.5, 5, 1, -64), half, "B32940", "FFFFFF")
 
     if motion then
         local zoom = make("UIScale", card, {Scale = 0.95})
@@ -343,7 +459,7 @@ local function createSplash()
     function splash:requestKey(state)
         local ban = state.ban
         local blocked = ban ~= nil or state.status == "terminated"
-        local height = blocked and 280 or 242
+        local height = blocked and 280 or (canStore and 274 or 242)
         local extra = height + 10
         local groupScale = make("UIScale", stack, {Scale = 1})
         local function fit()
@@ -442,6 +558,13 @@ local function createSplash()
             })
         else
             local enter, free = buttons.enter, buttons.free
+            if canStore then
+                local note = caption("Premium keys are saved locally as plain text.", 116)
+                note.TextSize = 12
+                note.TextColor3 = Color3.fromHex("B7B3C5")
+                note.TextWrapped = true
+                note.Size = dim(1, -40, 0, 34)
+            end
             local hint = caption(state.remaining == 1 and "1 attempt remaining"
                 or tostring(state.remaining) .. " attempts remaining", 93)
             hint.TextColor3 = Color3.fromHex("B7B3C5")
@@ -471,6 +594,9 @@ local function createSplash()
                 if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
                     enter:Destroy()
                     free:Destroy()
+                    if reply.status == "accepted" and reply.plan == "Premium" then
+                        rememberKey(key)
+                    end
                     finish(reply)
                     return
                 end
@@ -559,8 +685,14 @@ end
 
 -- Recheck access after selection and before loading any main UI modules.
 local function authorize()
-    authSession = loadAccess(stage)
+    local auth, data = loadAccess(stage)
+    authSession = auth.new(data)
     local state = authSession:Status()
+    if state.status == "ready" and resumePremium(auth, data) then
+        stage("Access", "Premium key verified")
+        activePlan = "Premium"
+        return true
+    end
     stage("Access", state.ban and "Access restricted" or "Choose your plan")
     while true do
         if state.status == "banned" or state.status == "terminated" then
@@ -666,6 +798,279 @@ local function addPrimaryButton(tab, title, callback, color)
     })
 end
 
+local function confirmStorage(title, description, onConfirm, action)
+    if Window.Destroyed or Window.ConfirmingUnload then return end
+    Window.ConfirmingUnload = true
+    confirmExit(Window.ScreenGui, function()
+        Window.ConfirmingUnload = false
+        onConfirm()
+    end, function()
+        Window.ConfirmingUnload = false
+    end, Window.Animations, {
+        title = title,
+        description = description,
+        action = action or "Delete",
+    })
+end
+
+-- Persistent controls, in creation order. Stable IDs survive renamed UI labels.
+-- The loader restores settings silently, then runs their callbacks in order.
+-- This applies the theme before custom artwork and never serializes login data.
+local settings = {}
+local exampleItems = {"Option 1", "Option 2", "Option 3", "Option 4", "Option 5", "Option 6"}
+local updatedItems = {"Updated Option 1", "Updated Option 2", "Updated Option 3"}
+
+local function setting(tab, id, kind, options)
+    local control = tab["Create" .. kind](tab, options)
+    table.insert(settings, {id = id, kind = kind, control = control, options = options})
+    return control
+end
+
+local function positionOf(widget)
+    if not widget then return nil end
+    local area = Window.Root.AbsoluteSize
+    local point = widget.AbsolutePosition - Window.Root.AbsolutePosition
+    return {
+        x = math.clamp(point.X / math.max(1, area.X - widget.AbsoluteSize.X), 0, 1),
+        y = math.clamp(point.Y / math.max(1, area.Y - widget.AbsoluteSize.Y), 0, 1)
+    }
+end
+
+local function restorePosition(widget, point)
+    if not widget or not point then return end
+    local room = Window.Root.AbsoluteSize - widget.AbsoluteSize
+    Window:_clampPosition(widget, point.x * room.X, point.y * room.Y)
+end
+
+local function captureConfig()
+    local values = {}
+    for _, entry in ipairs(settings) do
+        if entry.kind == "TextBox" then
+            values[entry.id] = entry.control.Text
+        else
+            values[entry.id] = entry.control:Get()
+        end
+    end
+    values.title = Window.TitleText
+    return {
+        schema = 1,
+        values = values,
+        window = positionOf(Window.MainFrame),
+        launcher = positionOf(Window.MobileButton)
+    }
+end
+
+local function choicesFor(entry, value)
+    if entry.id == "exampleChoice" and table.find(updatedItems, value) then
+        return updatedItems
+    end
+    return entry.options.Items
+end
+
+-- Validate the entire record before changing a single control.
+local function validateConfig(config)
+    assert(config.schema == 1 and type(config.values) == "table")
+    for _, entry in ipairs(settings) do
+        local value = config.values[entry.id]
+        local kind = entry.kind
+        if kind == "Toggle" then
+            assert(type(value) == "boolean")
+        elseif kind == "Slider" then
+            assert(type(value) == "number" and value >= entry.options.Min and value <= entry.options.Max)
+        elseif kind == "Dropdown" then
+            assert(type(value) == "string" and table.find(choicesFor(entry, value), value))
+        else
+            assert(type(value) == "string")
+        end
+    end
+    for _, name in ipairs({"window", "launcher"}) do
+        local point = config[name]
+        if point ~= nil then
+            assert(type(point) == "table")
+            for _, axis in ipairs({"x", "y"}) do
+                local value = point[axis]
+                assert(type(value) == "number" and value >= 0 and value <= 1)
+            end
+        end
+    end
+end
+
+local function applyConfig(config)
+    validateConfig(config)
+    Window:SetAnimations(config.values.animations)
+    for _, entry in ipairs(settings) do
+        local control, value = entry.control, config.values[entry.id]
+        if entry.kind == "TextBox" then
+            control.Text = value
+        else
+            if entry.id == "exampleChoice" then
+                control:Refresh(choicesFor(entry, value))
+            end
+            control:Set(value, true)
+        end
+        if entry.options.Callback then entry.options.Callback(value) end
+    end
+    restorePosition(Window.MainFrame, config.window)
+    restorePosition(Window.MobileButton, config.launcher)
+end
+
+local function configNotice(message, failed)
+    Window:Notify({
+        Title = failed and "Storage error" or "Settings",
+        Description = message,
+        Icon = failed and "Info" or "Check",
+        Duration = 4,
+    })
+end
+
+local function buildConfigManager(tab)
+    tab:CreateSection("Configurations")
+    if not canManage then
+        tab:CreateInfoBox({
+            Name = "File storage unavailable",
+            Text = "This environment does not provide the local file functions needed to manage JSON files."
+        })
+    else
+        local selector = tab:CreateDropdown({
+            Name = "Saved configs",
+            Items = {},
+            MaxVisible = 4
+        })
+        local nameBox = tab:CreateTextBox({
+            Name = "Config name",
+            Default = Storage.DefaultName,
+            Placeholder = "New or replacement name"
+        })
+
+        local function refresh(selected)
+            local names = listConfigs()
+            selector:Refresh(names)
+            if selected and table.find(names, selected) then selector:Set(selected, true) end
+        end
+
+        local busy = false
+        local function run(operation)
+            if busy or Window.Destroyed then return end
+            busy = true
+            local ok, message = pcall(operation)
+            busy = false
+            if not ok then
+                configNotice("Check file permissions and the JSON contents.", true)
+            elseif message then
+                configNotice(message)
+            end
+        end
+
+        local function newName()
+            local name = cleanName(nameBox.Text)
+            if not name then
+                configNotice("Use a short name without dots, slashes or reserved file characters.", true)
+                return nil
+            end
+            for _, existing in ipairs(listConfigs()) do
+                if existing:lower() == name:lower() then
+                    configNotice("That name is already in use.", true)
+                    return nil
+                end
+            end
+            if isfile(configPath(name)) then
+                configNotice("That file already exists.", true)
+                return nil
+            end
+            return name
+        end
+
+        local function selectedName()
+            local name = selector:Get()
+            if name and isfile(configPath(name)) then return name end
+            refresh()
+            configNotice("Select a saved config first.", true)
+            return nil
+        end
+
+        local function createProfile()
+            local name = newName()
+            if not name then return end
+            writeJson(configPath(name), captureConfig())
+            refresh(name)
+            return "Created " .. name .. "."
+        end
+
+        local function saveProfile()
+            local name = selectedName()
+            if not name then return end
+            writeJson(configPath(name), captureConfig())
+            return "Saved " .. name .. "."
+        end
+
+        local function loadProfile()
+            local name = selectedName()
+            if not name then return end
+            local config = readJson(configPath(name))
+            local previous = captureConfig()
+            local applied, err = pcall(applyConfig, config)
+            if not applied then
+                pcall(applyConfig, previous)
+                error(err)
+            end
+            nameBox.Text = name
+            return "Loaded " .. name .. "."
+        end
+
+        local function renameProfile()
+            local old = selectedName()
+            if not old then return end
+            local name = newName()
+            if not name then return end
+            local config = readJson(configPath(old))
+            validateConfig(config)
+            writeJson(configPath(name), config)
+            delfile(configPath(old))
+            assert(not isfile(configPath(old)))
+            refresh(name)
+            return "Renamed " .. old .. " to " .. name .. "."
+        end
+
+        local function removeProfile()
+            local name = selectedName()
+            if not name then return end
+            confirmStorage("Delete config?", "Permanently remove " .. name .. ".json?", function()
+                run(function()
+                    delfile(configPath(name))
+                    assert(not isfile(configPath(name)))
+                    refresh()
+                    return "Deleted " .. name .. "."
+                end)
+            end)
+        end
+
+        -- Create and Rename use the text field. All other actions use the selection.
+        addButton(tab, "Create config", function() run(createProfile) end)
+        addButton(tab, "Save selected config", function() run(saveProfile) end)
+        addButton(tab, "Load selected config", function() run(loadProfile) end)
+        addButton(tab, "Rename selected config", function() run(renameProfile) end)
+        addButton(tab, "Refresh config list", function() run(refresh) end)
+        addPrimaryButton(tab, "Delete selected config", function() run(removeProfile) end, Color3.fromRGB(180, 45, 60))
+        run(refresh)
+    end
+
+    tab:CreateSection("Saved Premium key")
+    if canStore then
+        tab:CreateInfoBox({
+            Name = "Local sign-in",
+            Text = "Your key is stored separately in plain text on this device. Forget it to enter a key next time."
+        })
+        addButton(tab, "Forget saved key", function()
+            confirmStorage("Forget saved key?", "Your current session will stay open. Next time you can choose a plan again.", function()
+                local ok = pcall(forgetKey)
+                configNotice(ok and "Saved key removed." or "Could not remove the key.", not ok)
+            end, "Forget")
+        end)
+    else
+        tab:CreateInfoBox({Name = "Manual sign-in", Text = "This environment cannot save keys locally."})
+    end
+end
+
 local function buildHome(Home, AreumUI)
     Home:CreateSection("Welcome")
 
@@ -699,7 +1104,7 @@ end
 local function buildGeneral(General)
     General:CreateSection("General Settings")
 
-    local Feature = General:CreateToggle({
+    local Feature = setting(General, "feature", "Toggle", {
         Name = "Enable Feature",
         Default = false,
         Callback = function(Value)
@@ -707,7 +1112,7 @@ local function buildGeneral(General)
         end
     })
 
-    local Effects = General:CreateToggle({
+    local Effects = setting(General, "effects", "Toggle", {
         Name = "Visual Effects",
         Default = true,
         Callback = function(Value)
@@ -715,7 +1120,7 @@ local function buildGeneral(General)
         end
     })
 
-    local Intensity = General:CreateSlider({
+    local Intensity = setting(General, "intensity", "Slider", {
         Name = "Intensity",
         Min = 0,
         Max = 100,
@@ -727,7 +1132,7 @@ local function buildGeneral(General)
         end
     })
 
-    local Mode = General:CreateDropdown({
+    local Mode = setting(General, "mode", "Dropdown", {
         Name = "Mode",
         Items = {
             "Default",
@@ -763,19 +1168,19 @@ end
 local function buildNotificationDemo(tab)
     tab:CreateSection("Notifications")
 
-    local style = tab:CreateDropdown({
+    local style = setting(tab, "noticeIcon", "Dropdown", {
         Name = "Notification icon",
         Items = {"Check", "Info", "Star", "Heart", "Custom image", "None"},
         Default = "Check",
     })
 
-    local custom = tab:CreateTextBox({
+    local custom = setting(tab, "customIcon", "TextBox", {
         Name = "Custom icon ID",
         Placeholder = "Enter an asset ID",
         Default = "131786670465710",
     })
 
-    local duration = tab:CreateSlider({
+    local duration = setting(tab, "noticeDuration", "Slider", {
         Name = "Display time",
         Min = 1,
         Max = 15,
@@ -808,7 +1213,7 @@ local function buildComponents(Components)
 
     Components:CreateSection("Basic Components")
 
-    local Toggle = Components:CreateToggle({
+    local Toggle = setting(Components, "exampleToggle", "Toggle", {
         Name = "Example Toggle",
         Default = false,
         Callback = function(Value)
@@ -820,7 +1225,7 @@ local function buildComponents(Components)
         print("[Button] Pressed")
     end)
 
-    local TextBox = Components:CreateTextBox({
+    local TextBox = setting(Components, "exampleText", "TextBox", {
         Name = "Example TextBox",
         Placeholder = "Enter text...",
         Default = "",
@@ -831,7 +1236,7 @@ local function buildComponents(Components)
 
     Components:CreateSection("Advanced Components")
 
-    local Slider = Components:CreateSlider({
+    local Slider = setting(Components, "exampleSlider", "Slider", {
         Name = "Example Slider",
         Min = 0,
         Max = 100,
@@ -843,7 +1248,7 @@ local function buildComponents(Components)
         end
     })
 
-    local Decimal = Components:CreateSlider({
+    local Decimal = setting(Components, "exampleDecimal", "Slider", {
         Name = "Decimal Slider",
         Min = 0,
         Max = 10,
@@ -856,16 +1261,9 @@ local function buildComponents(Components)
         end
     })
 
-    local Dropdown = Components:CreateDropdown({
+    local Dropdown = setting(Components, "exampleChoice", "Dropdown", {
         Name = "Example Dropdown",
-        Items = {
-            "Option 1",
-            "Option 2",
-            "Option 3",
-            "Option 4",
-            "Option 5",
-            "Option 6"
-        },
+        Items = exampleItems,
 
         Default = "Option 1",
         MaxVisible = 4,
@@ -885,11 +1283,7 @@ local function buildComponents(Components)
     end)
 
     addButton(Components, "Refresh Dropdown", function()
-        Dropdown:Refresh({
-            "Updated Option 1",
-            "Updated Option 2",
-            "Updated Option 3"
-        })
+        Dropdown:Refresh(updatedItems)
     end)
 
     addPrimaryButton(Components, "Reset Components", function()
@@ -899,14 +1293,7 @@ local function buildComponents(Components)
 
         TextBox.Text = ""
 
-        Dropdown:Refresh({
-            "Option 1",
-            "Option 2",
-            "Option 3",
-            "Option 4",
-            "Option 5",
-            "Option 6"
-        })
+        Dropdown:Refresh(exampleItems)
 
         Dropdown:Set("Option 1")
     end)
@@ -918,7 +1305,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
 
     local backgroundInput
 
-    Appearance:CreateDropdown({
+    setting(Appearance, "theme", "Dropdown", {
         Name = "Theme",
         Items = Window:GetThemes(),
         Default = Window:GetTheme(),
@@ -938,7 +1325,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    Appearance:CreateToggle({
+    setting(Appearance, "snow", "Toggle", {
         Name = "Snowfall on Xmas",
         Default = Window.SnowEnabled,
         Callback = function(enabled)
@@ -948,7 +1335,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
 
     Appearance:CreateSection("Background")
 
-    backgroundInput = Appearance:CreateTextBox({
+    backgroundInput = setting(Appearance, "background", "TextBox", {
         Name = "Custom image",
         Placeholder = "Enter asset ID...",
         Callback = function(text)
@@ -956,7 +1343,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    local transparency = Appearance:CreateSlider({
+    local transparency = setting(Appearance, "transparency", "Slider", {
         Name = "Background transparency",
         Min = 0,
         Max = 100,
@@ -976,7 +1363,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
 
     Appearance:CreateSection("Window and navigation")
 
-    Appearance:CreateTextBox({
+    setting(Appearance, "title", "TextBox", {
         Name = "Window title",
         Default = Window.TitleText,
         Placeholder = "Enter title...",
@@ -993,7 +1380,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
     end
     table.sort(icons)
 
-    Appearance:CreateDropdown({
+    setting(Appearance, "homeIcon", "Dropdown", {
         Name = "Home icon",
         Items = icons,
         Default = "Home",
@@ -1002,7 +1389,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    Appearance:CreateToggle({
+    setting(Appearance, "animations", "Toggle", {
         Name = "Smooth animations",
         Default = Window.Animations,
         Callback = function(enabled)
@@ -1011,7 +1398,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
     })
 
     local floating
-    floating = Appearance:CreateToggle({
+    floating = setting(Appearance, "floating", "Toggle", {
         Name = "Floating Button",
         Default = Window.MobileButton ~= nil,
         Callback = function(Value)
@@ -1041,9 +1428,10 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
 end
 
 local function buildSettings(Settings)
+    buildConfigManager(Settings)
     Settings:CreateSection("Keyboard")
 
-    Settings:CreateDropdown({
+    setting(Settings, "hotkey", "Dropdown", {
         Name = "Toggle Key",
         Items = {
             "LeftControl",
@@ -1150,4 +1538,5 @@ Window:Notify({
     Duration = 4,
 })
 
+if keyWarning then configNotice(keyWarning, true) end
 print("[AreumUI] Loaded version", result)
