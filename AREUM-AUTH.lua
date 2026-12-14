@@ -1,17 +1,5 @@
--- Client-side daily key verifier. This module contains no issuing secret.
--- Anyone who can modify the loader can bypass local checks.
-local EncodingService = game:GetService("EncodingService")
-local Auth = {Version = "1"}
-
-local function digest(message)
-    local hash = EncodingService:ComputeBufferHash(buffer.fromstring(message), Enum.HashAlgorithm.Sha256)
-    assert(buffer.len(hash) == 32, "Unexpected SHA-256 digest size")
-    local bytes = table.create(32)
-    for i = 0, 31 do
-        bytes[i + 1] = string.format("%02X", buffer.readu8(hash, i))
-    end
-    return table.concat(bytes)
-end
+-- Only explicitly listed, non-empty keys are accepted. User IDs apply to bans only.
+local Auth = {Version = "preset-1"}
 
 local function findBan(records, userId, now)
     local latest
@@ -30,35 +18,32 @@ local function findBan(records, userId, now)
 end
 
 function Auth.new(data)
-    assert(type(data.BannedIds) == "table" and type(data.DailyHashes) == "table",
-        "Expected AREUM-DATA with BannedIds and DailyHashes")
+    assert(type(data.BannedIds) == "table" and type(data.AvailableKeys) == "table",
+        "AREUM-DATA must return BannedIds and AvailableKeys")
     local userId = game:GetService("Players").LocalPlayer.UserId
     local remaining = 3
     local session = {}
+    local allowed = {}
+
+    for _, key in ipairs(data.AvailableKeys) do
+        if type(key) == "string" and key:find("%S") then
+            allowed[key:match("^%s*(.-)%s*$")] = true
+        end
+    end
 
     function session:Status()
-        local now = os.time()
-        local ban = findBan(data.BannedIds, userId, now)
+        local ban = findBan(data.BannedIds, userId, os.time())
         if ban then return {status = "banned", ban = ban} end
         if remaining <= 0 then return {status = "locked"} end
-        local schedule = data.DailyHashes[userId]
-        if not schedule then return {status = "unregistered"} end
-        local day = math.floor(now / 86400)
-        if not schedule[day] then return {status = "expired"} end
-        return {status = "ready", remaining = remaining, day = day}
+        if not next(allowed) then return {status = "unconfigured"} end
+        return {status = "ready", remaining = remaining}
     end
 
     function session:CheckKey(submitted)
-        -- Re-read the UTC day in case the prompt stayed open across midnight.
         local state = self:Status()
         if state.status ~= "ready" then return state end
-        local key = type(submitted) == "string" and #submitted <= 96
-            and submitted:match("^%s*(.-)%s*$"):upper() or ""
-        local expected = data.DailyHashes[userId][state.day]
-        local message = string.format("areum-v1|%.0f|%d|%s", userId, state.day, key)
-        if #key == 41 and digest(message) == expected then
-            return {status = "accepted"}
-        end
+        local key = type(submitted) == "string" and submitted:match("^%s*(.-)%s*$") or ""
+        if allowed[key] then return {status = "accepted"} end
         remaining -= 1
         return {status = remaining == 0 and "locked" or "invalid", remaining = remaining}
     end

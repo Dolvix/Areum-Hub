@@ -72,7 +72,7 @@ end
 
 local function loadAccess(stage)
     local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
-    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "1"}, stage)
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "preset-1"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
     return auth.new(data)
 end
@@ -311,7 +311,7 @@ local function createSplash()
                 pending = true
                 input.TextEditable = false
                 enter.Text = "Checking..."
-                hint.Text = "Checking daily key"
+                hint.Text = "Checking key"
                 local ok, reply = pcall(authSession.CheckKey, authSession, key)
                 if not ok then reply = {status = "unavailable"} end
                 if resolved then return end
@@ -328,7 +328,7 @@ local function createSplash()
                 if reply.status == "locked" then
                     hint.Text = "Too many attempts. Unloading..."
                     finish("limit")
-                elseif reply.status == "banned" or reply.status == "unregistered" or reply.status == "expired" then
+                elseif reply.status == "banned" then
                     finish(reply)
                 elseif reply.status == "invalid" then
                     input.Text = ""
@@ -407,7 +407,7 @@ local function authorize()
     authSession = loadAccess(stage)
     local state = authSession:Status()
     if state.status == "ready" or state.status == "banned" then
-        stage("Access", state.ban and "Access restricted" or "Reedem your key below")
+        stage("Access", state.ban and "Access restricted" or "Redeem your key below")
         local result = splash:requestKey(state)
         if result == "accepted" then return true end
         if type(result) ~= "table" then return false end
@@ -420,8 +420,7 @@ local function authorize()
     end
     local messages = {
         locked = "Too many attempts.",
-        unregistered = "No key for this account.",
-        expired = "No key for today (UTC)."
+        unconfigured = "No preset keys configured."
     }
     failure = messages[state.status] or "Key check unavailable."
     error(failure, 0)

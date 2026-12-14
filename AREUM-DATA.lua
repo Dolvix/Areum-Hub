@@ -1,10 +1,14 @@
--- Public client data. Only publish digests, never the keys or issuing secret.
-local Data = {DailyHashes = {}}
+-- Public client configuration. Add one quoted key per line, without the leading --.
+-- The examples are disabled. An empty list denies access.
+local Data = {}
+
+Data.AvailableKeys = {
+    -- "AREUM-EXAMPLE-001",
+    -- "AREUM-EXAMPLE-002",
+}
 
 Data.BannedIds = {
     -- {User = 123456789, Reason = "Example", UnbanDate = -1},
 }
 
--- New-AreumKey.ps1 maintains one block per account below.
--- END DAILY HASHES
 return Data
