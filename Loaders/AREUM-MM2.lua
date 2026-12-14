@@ -1642,8 +1642,13 @@ end
 local function buildAutofarm(Autofarm)
 
     Autofarm:CreateInfoBox({
-        Name = "Autofarm Tab",
-        Text = "These controls store test settings only. No gameplay actions are connected."
+        Name = "Autofarm Info",
+        Text = [[
+            The autofarm will automatically collect coins and event currency for you.
+            You can configure the amount of coins to farm, the method of farming, and whether to reset or attack other players when finished.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice farm!
+        ]]
     })
 
     setting(Autofarm, "afk_mode", "Toggle", {
@@ -1659,7 +1664,7 @@ local function buildAutofarm(Autofarm)
     })
 
     setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
-        Name = "Autofarm Event Currency [DISABLED]",
+        Name = "Autofarm Event Currency 🔴",
         Default = false,
     })
 
@@ -1669,9 +1674,9 @@ local function buildAutofarm(Autofarm)
 
     setting(Autofarm, "farm_coin_amount", "Slider", {
         Name = "Farm Coin Amount",
-        Min = 0,
+        Min = 2,
         Max = maxCoins,
-        Default = 20,
+        Default = 40,
         Step = 1,
         Suffix = " Coins",
     })
@@ -1782,6 +1787,16 @@ end
 
 -- General controls ---------------------------------------------------------
 local function buildGeneral(General)
+    General:CreateInfoBox({
+        Name = "General Info",
+        Text = [[
+            General tab is used for basic gameplay.
+            Don't abuse features too much (please).
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
     General:CreateSection("Game Methods | Player Specific")
     createPlayerPicker(General)
 
@@ -1800,8 +1815,6 @@ local function buildGeneral(General)
 
     actionButton(General, "fling_everyone", "Fling Everyone")
 
-    actionButton(General, "kill_everyone", "Kill Everyone [MURDER-ONLY]")
-
     General:CreateSection("Game Methods | Roles")
 
     setting(General, "fling_role", "Dropdown", {
@@ -1819,15 +1832,11 @@ local function buildGeneral(General)
     })
 
     actionButton(General, "fling_role", "Fling Role")
-
     actionButton(General, "kill_role", "Kill Role")
 
     General:CreateSection("Sheriff | Configuration")
-
     actionButton(General, "shoot_murder", "Shoot Murder")
-
     actionButton(General, "silent_shoot_murder", "Silent Shoot Murder")
-
     actionButton(General, "collect_gun", "Collect Gun")
 
     setting(General, "silent_aim", "Toggle", {
@@ -1839,6 +1848,145 @@ local function buildGeneral(General)
         Name = "Auto Collect Gun ⭐",
         Default = false,
     })
+
+    General:CreateSection("Murderer | Configuration")
+    actionButton(General, "kill_everyone", "Kill Everyone")
+
+    setting(General, "kill_aura", "Toggle", {
+        Name = "Kill Aura",
+        Default = false,
+    })
+
+    setting(General, "kill_aura_range", "Slider", {
+        Name = "Kill Aura Range",
+        Min = 3,
+        Max = 75,
+        Default = 20,
+        Step = 1,
+        Suffix = " studs",
+    })
+
+    setting(General, "hitbox_expand", "Toggle", {
+        Name = "Hitbox Expand",
+        Default = false,
+    })
+
+    setting(General, "hitbox_expand_range", "Slider", {
+        Name = "Hitbox Expand Range",
+        Min = 5,
+        Max = 50,
+        Default = 15,
+        Step = 1,
+        Suffix = " studs",
+    })
+
+    setting(General, "gun_trap", "Toggle", {
+        Name = "Gun Trap [W.I.P.] ⭐",
+        Default = false,
+    })
+
+    setting(General, "gun_trap_range", "Slider", {
+        Name = "Gun Trap Range ⭐",
+        Min = 1,
+        Max = 25,
+        Default = 15,
+        Step = 1,
+        Suffix = " studs",
+    })
+    
+end
+
+local function buildPlayerTab(PlayerTab)
+    PlayerTab:CreateInfoBox({
+        Name = "Player Tab Info",
+        Text = [[
+            Player tab is used for character configuration.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
+    PlayerTab:CreateSection("Character | Anti-Stuff Configuration")
+
+    setting(PlayerTab, "anti_fling", "Toggle", {
+        Name = "Anti-Fling",
+        Default = false,
+    })
+
+    setting(PlayerTab, "anti_void", "Toggle", {
+        Name = "Anti-Void",
+        Default = false,
+    })
+
+    setting(PlayerTab, "anti_kick", "Toggle", {
+        Name = "Anti-Kick ⭐",
+        Default = false,
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "Anti-kick Note:",
+        Text = [[
+            This setting will try to prevent you from being kicked.
+            It tries to minimize coin collection to prevent position mismatches.
+        ]]
+    })
+
+    PlayerTab:CreateSection("Character | Movement Configuration")
+
+    setting(PlayerTab, "noclip", "Toggle", {
+        Name = "Noclip",
+        Default = false,
+    })
+
+    setting(PlayerTab, "noclip", "Toggle", {
+        Name = "Safe Noclip ⭐",
+        Default = false,
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "Safe Noclip Note:",
+        Text = [[
+            This setting will try to prevent you from falling out of the map.
+            Can break on game updates ⚠
+        ]]
+    })
+
+    setting(PlayerTab, "walkspeed", "Toggle", {
+        Name = "Walkspeed Modifier",
+        Default = false,
+    })
+
+    setting(PlayerTab, "walkspeed_speed", "Slider", {
+        Name = "Player's Speed",
+        Min = 1,
+        Max = 200,
+        Default = 16,
+        Step = 1,
+        Suffix = " speed",
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "WARNING:",
+        Text = [[
+            Playing on high speed may result kick.
+            Avoid collecting coins on high speeds!
+        ]]
+    })
+
+    setting(PlayerTab, "jumppower", "Toggle", {
+        Name = "Jump Power Modifier",
+        Default = false,
+    })
+
+    setting(PlayerTab, "jumppower_strengh", "Slider", {
+        Name = "Player's Jump Strengh",
+        Min = 0,
+        Max = 300,
+        Default = 50,
+        Step = 1,
+        Suffix = " strengh",
+    })
+    
 end
 
 -- Keep the Home summary synchronized with changes made on Appearance.
@@ -1999,6 +2147,7 @@ local function buildInterface(AreumUI)
     local Home = Window:CreateTab("Home", "Home")
     local Autofarm = Window:CreateTab("Autofarm", "Grid")
     local General = Window:CreateTab("General", "Code")
+    local PlayerTab = Window:CreateTab("PlayerTab", "User")
     local Appearance = Window:CreateTab("Appearance", "Sun")
     local Settings = Window:CreateTab("Settings", "Settings")
 
@@ -2006,6 +2155,7 @@ local function buildInterface(AreumUI)
     local status = buildHome(Home, AreumUI)
     buildAutofarm(Autofarm)
     buildGeneral(General)
+    buildPlayerTab(PlayerTab)
 
     stage("Interface", "Applying appearance")
     buildAppearance(Appearance, AreumUI, Home, status)
