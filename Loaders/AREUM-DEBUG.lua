@@ -79,28 +79,30 @@ local function loadAccess(stage)
 end
 
 -- Loader-only storage. Change these names here, without editing the UI module.
--- Files are relative to the host's file workspace and isolated by Roblox account.
+-- One flat directory. Account prefixes keep saved keys and profiles separate.
 local Storage = {
-    Root = "AreumHub",
-    Profiles = "Configs",
+    Root = "Areum-Hub",
     KeyFile = "premium-key.json",
+    PreferencesFile = "preferences.json",
+    AutoSaveDelay = 1, -- Seconds after the last edit.
     DefaultName = "Default",
 }
 
 local json = game:GetService("HttpService")
 local account = tostring(game:GetService("Players").LocalPlayer.UserId)
-local userFolder = Storage.Root .. "/" .. account
-local configFolder = userFolder .. "/" .. Storage.Profiles
-local keyPath = userFolder .. "/" .. Storage.KeyFile
+local accountPrefix = Storage.Root .. "/" .. account .. "."
+local profilePrefix = account .. ".config."
+local preferencesPath = accountPrefix .. Storage.PreferencesFile
+local keyPath = accountPrefix .. Storage.KeyFile
 local canStore = type(isfile) == "function" and type(readfile) == "function"
     and type(writefile) == "function" and type(makefolder) == "function"
     and type(isfolder) == "function" and type(delfile) == "function"
 local canManage = canStore and type(listfiles) == "function"
 local keyWarning
 
-local function ensureFolders()
-    for _, folder in ipairs({Storage.Root, userFolder, configFolder}) do
-        if not isfolder(folder) then makefolder(folder) end
+local function ensureFolder()
+    if not isfolder(Storage.Root) then
+        makefolder(Storage.Root)
     end
 end
 
@@ -116,7 +118,7 @@ end
 local function writeJson(path, value)
     local encoded = json:JSONEncode(value)
     assert(#encoded <= 1048576, "File too large")
-    ensureFolders()
+    ensureFolder()
     local previous = isfile(path) and readfile(path)
     local ok = pcall(function()
         writefile(path, encoded)
@@ -177,14 +179,51 @@ local function cleanName(value)
 end
 
 local function configPath(name)
-    return configFolder .. "/" .. assert(cleanName(name), "Invalid profile name") .. ".json"
+    return Storage.Root .. "/" .. profilePrefix .. assert(cleanName(name), "Invalid profile name") .. ".json"
+end
+
+local function fileName(path)
+    return path:gsub("\\", "/"):match("([^/]+)$") or ""
+end
+
+-- Import the old account directory once. Keep originals as backups and never
+-- resurrect deleted profiles or forgotten keys on subsequent launches.
+local function prepareStorage()
+    if type(isfolder) ~= "function" or type(makefolder) ~= "function" then return end
+    ensureFolder()
+    if not canManage then return end
+
+    local marker = accountPrefix .. "imported.json"
+    local oldRoot = "AreumHub/" .. account
+    if isfile(marker) or not isfolder(oldRoot) then return end
+
+    local function importFile(source, target)
+        if not isfile(source) or isfile(target) then return end
+        local ok, value = pcall(readJson, source)
+        if ok then writeJson(target, value) end
+    end
+
+    local oldConfigs = oldRoot .. "/Configs"
+    if isfolder(oldConfigs) then
+        for _, path in ipairs(listfiles(oldConfigs)) do
+            local name = fileName(path):match("^(.+)%.json$")
+            if name and cleanName(name) == name then
+                importFile(oldConfigs .. "/" .. name .. ".json", configPath(name))
+            end
+        end
+    end
+    importFile(oldRoot .. "/preferences.json", preferencesPath)
+    importFile(oldRoot .. "/premium-key.json", keyPath)
+    writeJson(marker, {schema = 1})
 end
 
 local function listConfigs()
-    ensureFolders()
+    ensureFolder()
     local names = {}
-    for _, path in ipairs(listfiles(configFolder)) do
-        local name = path:gsub("\\", "/"):match("([^/]+)%.json$")
+    for _, path in ipairs(listfiles(Storage.Root)) do
+        local file = fileName(path)
+        local name = file:sub(1, #profilePrefix) == profilePrefix
+            and file:sub(#profilePrefix + 1):match("^(.+)%.json$")
         if name and cleanName(name) == name and isfile(configPath(name)) then
             table.insert(names, name)
         end
@@ -371,9 +410,15 @@ local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
     confirm.Activated:Connect(function() choose(onConfirm) end)
 end
 
+local initializeProfiles, flushBeforeExit
+
 local function requestWindowExit(window)
     window.ConfirmingUnload = true
     confirmExit(window.ScreenGui, function()
+        if flushBeforeExit and not flushBeforeExit() then
+            window.ConfirmingUnload = false
+            return
+        end
         window:Destroy()
     end, function()
         window.ConfirmingUnload = false
@@ -826,20 +871,35 @@ local function setting(tab, id, kind, options)
     return control
 end
 
+-- Use full-size dimensions so the opening animation does not distort positions.
+local function geometry(widget)
+    local area = Window.Root.AbsoluteSize
+    local size = widget == Window.MainFrame and Window.ExpandedSize or widget.Size
+    local width, height = size.X.Offset, size.Y.Offset
+    local anchor = widget.AnchorPoint
+    return area, math.max(0, area.X - width), math.max(0, area.Y - height),
+        width * anchor.X, height * anchor.Y
+end
+
 local function positionOf(widget)
     if not widget then return nil end
-    local area = Window.Root.AbsoluteSize
-    local point = widget.AbsolutePosition - Window.Root.AbsolutePosition
+    local area, dx, dy, ax, ay = geometry(widget)
+    local position = widget.Position
+    local left = position.X.Scale * area.X + position.X.Offset - ax
+    local top = position.Y.Scale * area.Y + position.Y.Offset - ay
+    if widget == Window.MainFrame and Window.Collapsed then
+        top = position.Y.Scale * area.Y + position.Y.Offset - 30
+    end
     return {
-        x = math.clamp(point.X / math.max(1, area.X - widget.AbsoluteSize.X), 0, 1),
-        y = math.clamp(point.Y / math.max(1, area.Y - widget.AbsoluteSize.Y), 0, 1)
+        x = math.clamp(left / math.max(1, dx), 0, 1),
+        y = math.clamp(top / math.max(1, dy), 0, 1)
     }
 end
 
 local function restorePosition(widget, point)
     if not widget or not point then return end
-    local room = Window.Root.AbsoluteSize - widget.AbsoluteSize
-    Window:_clampPosition(widget, point.x * room.X, point.y * room.Y)
+    local _, dx, dy, ax, ay = geometry(widget)
+    widget.Position = UDim2.fromOffset(point.x * dx + ax, point.y * dy + ay)
 end
 
 local function captureConfig()
@@ -942,13 +1002,43 @@ local function buildConfigManager(tab)
             Placeholder = "New or replacement name"
         })
 
+        -- The active write target changes only after Create, Save or Load.
+        -- Browsing the dropdown never redirects pending edits to another profile.
+        local active, startup
+        local autoSave = false
+        local busy, restoring = false, false
+        local timer, dirty
+        local autoToggle, startupMenu, info
+        local OFF = "Off"
+
+        local function updateInfo()
+            local mode = autoSave and (active and "On" or "Paused until you load a config") or "Off"
+            info.Text = "Active config: " .. (active or "None") .. "\nAuto-save: " .. mode
+        end
+
+        local function savePreferences()
+            writeJson(preferencesPath, {
+                schema = 1,
+                autoSave = autoSave,
+                startup = startup or "",
+            })
+        end
+
         local function refresh(selected)
             local names = listConfigs()
             selector:Refresh(names)
             if selected and table.find(names, selected) then selector:Set(selected, true) end
+
+            -- Prefix choices so even a config named "Off" can be selected.
+            local choices = {OFF}
+            for _, name in ipairs(names) do
+                table.insert(choices, "Load: " .. name)
+            end
+            startupMenu:Refresh(choices)
+            startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+            updateInfo()
         end
 
-        local busy = false
         local function run(operation)
             if busy or Window.Destroyed then return end
             busy = true
@@ -958,6 +1048,144 @@ local function buildConfigManager(tab)
                 configNotice("Check file permissions and the JSON contents.", true)
             elseif message then
                 configNotice(message)
+            end
+        end
+
+        local function cancelTimer()
+            if timer then
+                task.cancel(timer)
+                timer = nil
+            end
+        end
+
+        local function activate(name)
+            cancelTimer()
+            active, dirty = name, false
+            updateInfo()
+        end
+
+        local function flush()
+            cancelTimer()
+            if not dirty or not autoSave or not active then return end
+            local path = configPath(active)
+            -- Do not silently recreate a missing file or overwrite broken JSON.
+            validateConfig(readJson(path))
+            local snapshot = captureConfig()
+            validateConfig(snapshot)
+            dirty = false
+            local ok, err = pcall(writeJson, path, snapshot)
+            if not ok then
+                dirty = true
+                error(err, 0)
+            end
+        end
+
+        -- Debounce slider drags and typing. No frame loop or idle disk writes.
+        local function changed()
+            if restoring or not autoSave or not active or Window.Destroyed then return end
+            dirty = true
+            cancelTimer()
+            timer = task.delay(Storage.AutoSaveDelay, function()
+                timer = nil
+                if Window.Destroyed or not dirty then return end
+                if busy or Window.drag then
+                    changed()
+                    return
+                end
+                run(flush)
+            end)
+        end
+
+        local function writeSettings(name)
+            local snapshot = captureConfig()
+            validateConfig(snapshot)
+            writeJson(configPath(name), snapshot)
+            activate(name)
+        end
+
+        local function restore(name)
+            local config = readJson(configPath(name))
+            validateConfig(config)
+            local previous = captureConfig()
+            restoring = true
+            local applied, err = pcall(applyConfig, config)
+            if not applied then pcall(applyConfig, previous) end
+            restoring = false
+            if not applied then error(err, 0) end
+            activate(name)
+            selector:Set(name, true)
+            nameBox.Text = name
+        end
+
+        local function changeStartup(choice)
+            if busy then
+                startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+                return
+            end
+            run(function()
+                local previous = startup
+                startup = nil
+                if choice ~= OFF then startup = choice:sub(7) end
+                local ok = pcall(function()
+                    if startup then validateConfig(readJson(configPath(startup))) end
+                    savePreferences()
+                end)
+                if not ok then
+                    startup = previous
+                    startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+                    return configNotice("Could not set the startup config.", true)
+                end
+                return startup and ("Will load " .. startup .. " on startup.") or "Auto-load disabled."
+            end)
+        end
+
+        local function changeAutoSave(enabled)
+            if busy then
+                autoToggle:Set(autoSave, true)
+                return
+            end
+            run(function()
+                if enabled and not active then
+                    autoToggle:Set(false, true)
+                    return configNotice("Create or load a config before enabling Auto-save.", true)
+                end
+                local previous = autoSave
+                local ok = pcall(function()
+                    if not enabled then flush() end
+                    autoSave = enabled
+                    savePreferences()
+                end)
+                if not ok then
+                    autoSave = previous
+                    autoToggle:Set(previous, true)
+                    return configNotice("Could not save your preference.", true)
+                end
+                if enabled then changed() end
+                updateInfo()
+            end)
+        end
+
+        info = tab:CreateInfoBox({Name = "Config status", Text = "No active config"})
+        autoToggle = tab:CreateToggle({
+            Name = "Auto-save",
+            Default = false,
+            Callback = changeAutoSave,
+        })
+        startupMenu = tab:CreateDropdown({
+            Name = "Auto-load",
+            Items = {OFF},
+            Default = OFF,
+            MaxVisible = 5,
+            Callback = changeStartup,
+        })
+
+        local function followName(old, replacement)
+            if active == old then activate(replacement) end
+            if startup == old then
+                startup = replacement
+                if not pcall(savePreferences) then
+                    configNotice("Could not update the startup preference.", true)
+                end
             end
         end
 
@@ -991,7 +1219,8 @@ local function buildConfigManager(tab)
         local function createProfile()
             local name = newName()
             if not name then return end
-            writeJson(configPath(name), captureConfig())
+            flush()
+            writeSettings(name)
             refresh(name)
             return "Created " .. name .. "."
         end
@@ -999,21 +1228,16 @@ local function buildConfigManager(tab)
         local function saveProfile()
             local name = selectedName()
             if not name then return end
-            writeJson(configPath(name), captureConfig())
+            if active ~= name then flush() end
+            writeSettings(name)
             return "Saved " .. name .. "."
         end
 
         local function loadProfile()
             local name = selectedName()
             if not name then return end
-            local config = readJson(configPath(name))
-            local previous = captureConfig()
-            local applied, err = pcall(applyConfig, config)
-            if not applied then
-                pcall(applyConfig, previous)
-                error(err)
-            end
-            nameBox.Text = name
+            flush()
+            restore(name)
             return "Loaded " .. name .. "."
         end
 
@@ -1022,11 +1246,13 @@ local function buildConfigManager(tab)
             if not old then return end
             local name = newName()
             if not name then return end
+            if active == old then flush() end
             local config = readJson(configPath(old))
             validateConfig(config)
             writeJson(configPath(name), config)
             delfile(configPath(old))
             assert(not isfile(configPath(old)))
+            followName(old, name)
             refresh(name)
             return "Renamed " .. old .. " to " .. name .. "."
         end
@@ -1038,6 +1264,7 @@ local function buildConfigManager(tab)
                 run(function()
                     delfile(configPath(name))
                     assert(not isfile(configPath(name)))
+                    followName(name, nil)
                     refresh()
                     return "Deleted " .. name .. "."
                 end)
@@ -1051,7 +1278,95 @@ local function buildConfigManager(tab)
         addButton(tab, "Rename selected config", function() run(renameProfile) end)
         addButton(tab, "Refresh config list", function() run(refresh) end)
         addPrimaryButton(tab, "Delete selected config", function() run(removeProfile) end, Color3.fromRGB(180, 45, 60))
-        run(refresh)
+        -- Observe only controls registered through setting(). File-management
+        -- controls, key entry and notifications are intentionally excluded.
+        local watched = setmetatable({}, {__mode = "k"})
+        local function watchPosition(widget)
+            if not widget or watched[widget] then return end
+            watched[widget] = true
+            widget:GetPropertyChangedSignal("Position"):Connect(function()
+                if not Window.Collapsed then changed() end
+            end)
+        end
+
+        local function observeControls()
+            for _, entry in ipairs(settings) do
+                local control = entry.control
+                if entry.kind == "TextBox" then
+                    control:GetPropertyChangedSignal("Text"):Connect(changed)
+                else
+                    -- Set also handles programmatic resets. Dropdown refreshes
+                    -- can change a selection even when no callback is emitted.
+                    local function observe(method)
+                        local original = control[method]
+                        control[method] = function(self, ...)
+                            local before = self:Get()
+                            original(self, ...)
+                            if before ~= self:Get() then changed() end
+                        end
+                    end
+                    observe("Set")
+                    if entry.kind == "Dropdown" then observe("Refresh") end
+                end
+            end
+            watchPosition(Window.MainFrame)
+            watchPosition(Window.MobileButton)
+            Window:_connect(Window.Root.ChildAdded, function(child)
+                if child.Name == "Launcher" then watchPosition(child) end
+            end)
+            Window:_connect(Window.ScreenGui.Destroying, cancelTimer)
+        end
+
+        -- Restore only after every tab has registered its controls.
+        initializeProfiles = function()
+            local ok = pcall(function()
+                ensureFolder()
+                if isfile(preferencesPath) then
+                    local preferences = readJson(preferencesPath)
+                    assert(preferences.schema == 1)
+                    autoSave = preferences.autoSave == true
+                    startup = cleanName(preferences.startup)
+                end
+                refresh(startup)
+                if startup then
+                    if not isfile(configPath(startup)) then
+                        startup = nil
+                        savePreferences()
+                        refresh()
+                        configNotice("Startup config was removed. Auto-load is off.", true)
+                    else
+                        restore(startup)
+                        configNotice("Loaded " .. startup .. " on startup.")
+                    end
+                end
+            end)
+            if not ok then
+                startup = nil
+                autoSave = false
+                activate(nil)
+                pcall(refresh)
+                configNotice("Could not load startup settings. Using defaults.", true)
+            end
+            autoToggle:Set(autoSave, true)
+            updateInfo()
+            observeControls()
+        end
+
+        flushBeforeExit = function()
+            if busy then
+                configNotice("A file operation is still in progress. Try again.", true)
+                return false
+            end
+            if not pcall(flush) then
+                cancelTimer()
+                autoSave = false
+                autoToggle:Set(false, true)
+                updateInfo()
+                configNotice("Auto-save paused. Save a new config or confirm exit again to discard changes.", true)
+                return false
+            end
+            return true
+        end
     end
 
     tab:CreateSection("Saved Premium key")
@@ -1501,6 +1816,9 @@ local function buildInterface(AreumUI)
 end
 
 local function start()
+    if not pcall(prepareStorage) then
+        keyWarning = "Could not prepare Areum-Hub storage. Check local file permissions."
+    end
     if not authorize() then return nil end
 
     local libraries = {}
@@ -1528,6 +1846,11 @@ end
 
 splash:finish(true, total)
 Window.ScreenGui.Enabled = true
+if initializeProfiles then
+    -- Allow Roblox to measure the enabled GUI before restoring drag positions.
+    task.wait()
+    initializeProfiles()
+end
 Window:Open()
 
 -- A single welcome notification also demonstrates the API on startup.
