@@ -4,7 +4,7 @@
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "4.1.0",
+    Version = "407",
     Themes = {},
     Icons = {},
 }
