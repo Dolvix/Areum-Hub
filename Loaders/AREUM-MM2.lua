@@ -850,6 +850,10 @@ local premiumIds = {
     shoot_murder_on_finish = true,
     kill_all_on_finish = true,
     auto_collect_gun = true,
+    gun_trap = true,
+    gun_trap_range = true,
+    anti_kick = true,
+    safe_noclip = true,
 }
 
 local function premiumLocked(id, title)
