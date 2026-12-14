@@ -1,10 +1,10 @@
--- Areum UI 414 | Client-side Luau
+-- Areum UI 415 | Client-side Luau
 -- This module exports AreumUI. Load the module before creating a window.
 -- Window methods manage navigation and visibility. Tab methods create controls.
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "414",
+    Version = "415",
     Themes = {},
     Icons = {},
 }
@@ -64,6 +64,28 @@ local function formatAssetId(value)
     return id and "rbxassetid://" .. id or ""
 end
 
+-- Local one-shot effects. Each sound cleans itself up, even if its asset fails to load.
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+local CLICK_SOUND = "rbxassetid://139719503904449"
+
+local function playEffect(asset, volume)
+    local sound = Instance.new("Sound")
+    sound.Name = "AreumEffect"
+    sound.SoundId = asset
+    sound.Volume = volume
+    sound.Parent = SoundService
+    sound.Ended:Once(function()
+        sound:Destroy()
+    end)
+    Debris:AddItem(sound, 10)
+    sound:Play()
+end
+
+local function playClick()
+    playEffect(CLICK_SOUND, 0.35)
+end
+
 local function create(kind, parent, properties)
     local object = Instance.new(kind)
     if object:IsA("GuiObject") then
@@ -79,6 +101,10 @@ local function create(kind, parent, properties)
     end
     for k, v in pairs(properties or {}) do
         object[k] = v
+    end
+    -- The launcher handles its own click so repositioning it stays silent.
+    if object:IsA("GuiButton") and object.Name ~= "Launcher" and object.Name ~= "SliderTrack" then
+        object.Activated:Connect(playClick)
     end
     object.Parent = parent
     return object
@@ -315,6 +341,206 @@ function Window:_setChevron(image, expanded)
     pulse.Scale = 0.83
     self:_tween(pulse, "Scale", 1, 0.2)
 end
+
+-- Notifications
+-- ------------------------------------------------------------------------
+-- Window:Notify({Title = "Saved", Description = "Changes applied.", Icon = "Check", Duration = 4})
+-- Slot movement is independent of each card's entry and exit animations.
+local TextService = game:GetService("TextService")
+local NOTIFICATION_SOUND = "rbxassetid://107089652181213"
+local CARD_MARGIN, CARD_GAP, CARD_WIDTH = 16, 10, 344
+
+local function measureNotice(notice, width)
+    if notice.description == "" then return 56 end
+    local bounds = TextService:GetTextSize(
+        notice.description, 14, Enum.Font.Gotham, Vector2.new(math.max(1, width - 36), 10000)
+    )
+    return 62 + math.max(18, bounds.Y)
+end
+
+function Window:_layoutNotices()
+    if self.Destroyed then return end
+    local area = self.Root.AbsoluteSize
+    if area.X <= 0 or area.Y <= 0 then return end
+
+    local width = math.min(CARD_WIDTH, math.max(1, area.X - 2 * CARD_MARGIN))
+    local room = math.max(80, area.Y - 2 * CARD_MARGIN)
+    local used = 0
+
+    -- Queue overflow instead of expiring cards above the top edge of the screen.
+    local function heightOf(notice)
+        if notice.width ~= width then
+            notice.width = width
+            notice.measured = measureNotice(notice, width)
+        end
+        return math.min(room, notice.measured)
+    end
+
+    for _, notice in ipairs(self.notices) do
+        used += heightOf(notice) + CARD_GAP
+    end
+    while #self.waiting > 0 do
+        local nextNotice = self.waiting[1]
+        local height = heightOf(nextNotice)
+        if used + height > room then break end
+        table.remove(self.waiting, 1)
+        table.insert(self.notices, nextNotice)
+        used += height + CARD_GAP
+    end
+
+    local offset = CARD_MARGIN
+    for i = #self.notices, 1, -1 do
+        local notice = self.notices[i]
+        local height = heightOf(notice)
+        local target = udim2(1, -CARD_MARGIN, 1, -offset)
+        if not notice.slot then
+            self:_showNotice(notice, target, width, height)
+        else
+            notice.slot.Size = fromOffset(width, height)
+            if notice.target ~= target then
+                self:_tween(notice.slot, "Position", target, 0.32)
+            end
+        end
+        notice.target = target
+        offset += height + CARD_GAP
+    end
+end
+
+function Window:_dismissNotice(notice)
+    if self.Destroyed or notice.closing then return end
+    notice.closing = true
+    if notice.timer then
+        task.cancel(notice.timer)
+        notice.timer = nil
+    end
+
+    if not notice.slot then
+        local queued = table.find(self.waiting, notice)
+        if queued then table.remove(self.waiting, queued) end
+        self:_layoutNotices()
+        return
+    end
+
+    self:_tween(notice.card, "Position", fromOffset(32, 0), 0.2)
+    self:_tween(notice.card, "GroupTransparency", 1, 0.2, function()
+        local index = table.find(self.notices, notice)
+        if index then table.remove(self.notices, index) end
+        notice.slot:Destroy()
+        notice.slot, notice.card = nil, nil
+        self:_layoutNotices()
+    end)
+end
+
+function Window:_showNotice(notice, target, width, height)
+    local slot = create("Frame", self.Root, {
+        Name = "Notification",
+        AnchorPoint = Vector2.new(1, 1),
+        Size = fromOffset(width, height),
+        Position = target,
+        ZIndex = 50
+    })
+    local card = create("CanvasGroup", slot, {
+        Size = fromScale(1, 1),
+        Position = fromOffset(40, 8),
+        GroupTransparency = 1
+    })
+    notice.slot, notice.card = slot, card
+
+    -- Only the group opacity is animated. Theme colors belong to the inner panel.
+    local surface = rounded(create("Frame", card, {
+        Position = fromOffset(1, 1),
+        Size = udim2(1, -2, 1, -2),
+        BackgroundTransparency = 0.02
+    }), 13)
+    self:_bindColor(surface, "BackgroundColor3", function(themeData)
+        return themeData.Sidebar:Lerp(themeData.Row, 0.55)
+    end)
+    self:_addStroke(surface)
+
+    local titleLeft = 16
+    if notice.image then
+        local image = icon(surface, notice.image, 20, white)
+        image.Position = fromOffset(26, 25)
+        if notice.preset then self:_bindColor(image, "ImageColor3", "Light") end
+        titleLeft = 45
+    end
+
+    local heading = self:_label(surface, notice.title, fromOffset(titleLeft, 13),
+        udim2(1, -titleLeft - 46, 0, 24), "Text")
+    heading.Font = Enum.Font.GothamBold
+    heading.TextSize = 15
+
+    if notice.description ~= "" then
+        local body = self:_label(surface, notice.description, fromOffset(16, 41),
+            udim2(1, -32, 1, -57), "TextMuted")
+        body.TextWrapped = true
+        body.Font = Enum.Font.Gotham
+        body.TextYAlignment = Enum.TextYAlignment.Top
+    end
+
+    local close = create("TextButton", surface, {
+        Name = "Dismiss",
+        Size = fromOffset(40, 40),
+        Position = udim2(1, -42, 0, 5)
+    })
+    local cross = icon(close, "Close", 14, white)
+    self:_bindColor(cross, "ImageColor3", "TextMuted")
+    close.Activated:Connect(function()
+        self:_dismissNotice(notice)
+    end)
+
+    local track = rounded(create("Frame", surface, {
+        Position = udim2(0, 15, 1, -9),
+        Size = udim2(1, -30, 0, 2),
+        BackgroundTransparency = 0.35
+    }), 2)
+    self:_bindColor(track, "BackgroundColor3", "Stroke")
+    local meter = rounded(create("Frame", track, {
+        Size = fromScale(1, 1),
+        BackgroundTransparency = 0
+    }), 2)
+    self:_bindColor(meter, "BackgroundColor3", "Accent")
+
+    self:_tween(card, "Position", fromOffset(0, 0), 0.32)
+    self:_tween(card, "GroupTransparency", 0, 0.24)
+    playEffect(NOTIFICATION_SOUND, 0.48)
+
+    -- Lifetime starts when a queued card becomes visible, even with motion disabled.
+    if self.Animations then
+        TweenService:Create(meter, TweenInfo.new(notice.duration, Enum.EasingStyle.Linear), {
+            Size = fromScale(0, 1)
+        }):Play()
+    end
+    notice.timer = task.delay(notice.duration, function()
+        notice.timer = nil
+        self:_dismissNotice(notice)
+    end)
+end
+
+function Window:Notify(options)
+    if self.Destroyed then return end
+    options = options or {}
+    local named = options.Icon
+    if named == "Snow" or named == "Snowflace" then named = "Snowflake" end
+    local preset = AreumUI.Icons[named]
+    local image = preset or formatAssetId(named)
+    local notice = {
+        title = tostring(options.Title or "Notification"),
+        description = tostring(options.Description or options.Text or ""),
+        image = image ~= "" and image or nil,
+        preset = preset ~= nil,
+        duration = math.clamp(tonumber(options.Duration or options.Lifetime) or 5, 0.5, 3600)
+    }
+    table.insert(self.waiting, notice)
+    self:_layoutNotices()
+    return {
+        Dismiss = function()
+            self:_dismissNotice(notice)
+        end
+    }
+end
+
+Window.CreateNotification = Window.Notify
 
 -- Theme selection
 -- ------------------------------------------------------------------------
@@ -575,6 +801,7 @@ function Window:CreateMobileButton(options)
     end
     button.Activated:Connect(function()
         if not moved or not moved() then
+            playClick()
             self:Toggle()
         end
     end)
@@ -691,6 +918,8 @@ function AreumUI:CreateWindow(config)
         TabButtons = {},
         Pages = {},
         falls = {},
+        notices = {},
+        waiting = {},
         colors = {},
         moves = setmetatable({}, {
             __mode = "k"
@@ -852,7 +1081,10 @@ function AreumUI:CreateWindow(config)
         end
     end
 
-    window:_connect(root:GetPropertyChangedSignal("AbsoluteSize"), resize)
+    window:_connect(root:GetPropertyChangedSignal("AbsoluteSize"), function()
+        resize()
+        window:_layoutNotices()
+    end)
     resize()
     window:_connectInput()
     if config.Draggable ~= false then
@@ -1162,6 +1394,7 @@ function Tab:CreateSlider(options)
     local valueLabel = window:_label(row, "", fromScale(0.7, 0), udim2(0.3, -15, 0, 38), "Light")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
     local hit = create("TextButton", row, {
+        Name = "SliderTrack",
         Position = fromOffset(18, 34),
         Size = udim2(1, -36, 0, 40)
     })
@@ -1362,6 +1595,11 @@ function Window:Destroy(fromGui)
         return
     end
     self.Destroyed, self.IsOpen, self.drag = true, false, nil
+    for _, notice in ipairs(self.notices) do
+        if notice.timer then task.cancel(notice.timer) end
+    end
+    table.clear(self.notices)
+    table.clear(self.waiting)
     self:_refreshSnow()
     for _, connection in ipairs(self.Connections) do
         connection:Disconnect()

@@ -4,7 +4,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "414"
+        version = "415"
     }
 }
 
@@ -101,6 +101,29 @@ end
 -- ------------------------------------------------------------------------
 local TweenService = game:GetService("TweenService")
 
+-- The splash buttons are available before the UI library is downloaded.
+-- Local one-shot effects. Each sound cleans itself up, even if its asset fails to load.
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+local CLICK_SOUND = "rbxassetid://139719503904449"
+
+local function playEffect(asset, volume)
+    local sound = Instance.new("Sound")
+    sound.Name = "AreumEffect"
+    sound.SoundId = asset
+    sound.Volume = volume
+    sound.Parent = SoundService
+    sound.Ended:Once(function()
+        sound:Destroy()
+    end)
+    Debris:AddItem(sound, 10)
+    sound:Play()
+end
+
+local function playClick()
+    playEffect(CLICK_SOUND, 0.35)
+end
+
 local function make(kind, container, props)
     local object = Instance.new(kind)
     for key, value in pairs(props) do
@@ -144,6 +167,7 @@ local function createAction(parent, title, position, size, background, foregroun
         BorderSizePixel = 0,
     })
     make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
+    button.Activated:Connect(playClick)
     return button
 end
 
@@ -735,7 +759,53 @@ local function buildGeneral(General)
     end)
 end
 
+-- Notification examples. Each press snapshots the current settings.
+local function buildNotificationDemo(tab)
+    tab:CreateSection("Notifications")
+
+    local style = tab:CreateDropdown({
+        Name = "Notification icon",
+        Items = {"Check", "Info", "Star", "Heart", "Custom image", "None"},
+        Default = "Check",
+    })
+
+    local custom = tab:CreateTextBox({
+        Name = "Custom icon ID",
+        Placeholder = "Enter an asset ID",
+        Default = "131786670465710",
+    })
+
+    local duration = tab:CreateSlider({
+        Name = "Display time",
+        Min = 1,
+        Max = 15,
+        Step = 1,
+        Default = 5,
+        Suffix = "s",
+    })
+
+    local count = 0
+    addButton(tab, "Test notification", function()
+        count += 1
+        local selected = style:Get()
+        if selected == "None" then
+            selected = nil
+        elseif selected == "Custom image" then
+            selected = custom.Text
+        end
+
+        Window:Notify({
+            Title = "Preview " .. count,
+            Description = "Press Test notification again to stack another card.",
+            Icon = selected,
+            Duration = duration:Get(),
+        })
+    end)
+end
+
 local function buildComponents(Components)
+    buildNotificationDemo(Components)
+
     Components:CreateSection("Basic Components")
 
     local Toggle = Components:CreateToggle({
@@ -1071,4 +1141,13 @@ end
 splash:finish(true, total)
 Window.ScreenGui.Enabled = true
 Window:Open()
+
+-- A single welcome notification also demonstrates the API on startup.
+Window:Notify({
+    Title = "Areum Hub is ready",
+    Description = activePlan .. " plan is active.",
+    Icon = "Check",
+    Duration = 4,
+})
+
 print("[AreumUI] Loaded version", result)
