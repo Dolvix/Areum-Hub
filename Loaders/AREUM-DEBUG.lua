@@ -4,7 +4,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "408"
+        version = "409"
     }
 }
 
@@ -111,7 +111,7 @@ local function createSplash()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     })
     local shade = make("Frame", gui, {
-        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("090713"),
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("040309"),
         BackgroundTransparency = 1, BorderSizePixel = 0, Active = true
     })
     local card = make("CanvasGroup", shade, {
@@ -121,7 +121,7 @@ local function createSplash()
     make("UISizeConstraint", card, {MaxSize = Vector2.new(386, 154)})
     local background = panel(card, px(0, 0), UDim2.fromScale(1, 1), "FFFFFF", 18)
     make("UIGradient", background, {
-        Color = ColorSequence.new(Color3.fromHex("302644"), Color3.fromHex("151320")),
+        Color = ColorSequence.new(Color3.fromHex("191422"), Color3.fromHex("0C0B11")),
         Rotation = 122
     })
 
@@ -134,30 +134,33 @@ local function createSplash()
         })
     end
 
-    -- Three softly pulsing bars keep long network waits visibly active.
-    local pulses = {}
-    local mark = panel(card, px(24, 23), px(42, 42), "49386B", 13)
-    for index, height in ipairs({12, 23, 16}) do
-        local bar = panel(mark, dim(0, 13 + (index - 1) * 8, 0.5, 0), px(3, height), "E2D3FF", 4)
-        bar.AnchorPoint = Vector2.new(0.5, 0.5)
-        local pulse = TweenService:Create(bar,
-            TweenInfo.new(0.78 + index * 0.11, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-            {Size = px(3, 29 - height), BackgroundTransparency = 0.35})
-        pulse:Play()
-        table.insert(pulses, pulse)
-    end
+    -- Use the supplied Diamond before the library has finished downloading.
+    local mark = panel(card, px(24, 23), px(42, 42), "2B203D", 13)
+    local diamond = make("ImageLabel", mark, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = px(23, 23),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://131786670465710",
+        ImageColor3 = Color3.fromHex("D7BEFF"),
+        ScaleType = Enum.ScaleType.Fit
+    })
+    local pulse = TweenService:Create(diamond,
+        TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        {Size = px(27, 27), ImageTransparency = 0.22})
+    pulse:Play()
     text("Areum Hub", 80, 20, 98, 20, "FAF8FF")
     local subtitle = text("Starting up", 80, 43, 98, 12, "C0B2DB")
     local status = text("Preparing libraries", 24, 84, 105, 13, "E8E3F7")
     local count = text("", 24, 84, 48, 12, "CFAEFF")
     count.TextXAlignment = Enum.TextXAlignment.Right
-    local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "473E59", 4)
+    local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "312B3C", 4)
     local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "FFFFFF", 4)
     make("UIGradient", fill, {
         Color = ColorSequence.new(Color3.fromHex("9867EF"), Color3.fromHex("E1C5FF"))
     })
 
-    animate(shade, 0.32, {BackgroundTransparency = 0.42})
+    animate(shade, 0.32, {BackgroundTransparency = 0.19})
     animate(card, 0.36, {GroupTransparency = 0, Position = dim(0.5, 0, 0.5, 0)})
 
     local splash = {}
@@ -178,10 +181,8 @@ local function createSplash()
             status.TextColor3 = Color3.fromHex("FFADBB")
             task.wait(2)
         end
-        for _, pulse in ipairs(pulses) do
-            pulse:Cancel()
-            pulse:Destroy()
-        end
+        pulse:Cancel()
+        pulse:Destroy()
         animate(shade, 0.28, {BackgroundTransparency = 1})
         animate(card, 0.26, {GroupTransparency = 1, Position = dim(0.5, 0, 0.5, -8)})
         task.wait(0.29)

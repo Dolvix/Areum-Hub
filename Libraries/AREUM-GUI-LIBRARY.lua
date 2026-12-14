@@ -1,10 +1,10 @@
--- Areum UI 407 | Client-side Luau
+-- Areum UI 409 | Client-side Luau
 -- This module exports AreumUI. Load the module before creating a window.
 -- Window methods manage navigation and visibility. Tab methods create controls.
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "408",
+    Version = "409",
     Themes = {},
     Icons = {},
 }
@@ -258,162 +258,62 @@ function Window:_styleSurface(object)
 end
 -- Local vector glyphs on a 24 x 24 grid. A single path may contain several strokes.
 
--- Vector icons
--- ------------------------------------------------------------------------
-
-local paths = {
-    Home = {{2, 11, 12, 3, 22, 11}, {5, 9, 5, 21, 10, 21, 10, 14, 14, 14, 14, 21, 19, 21, 19, 9}},
-    Grid = {}, -- Four rounded outlines, drawn below.
-    Settings = {{3, 7, 6, 7}, {12, 7, 21, 7}, {3, 17, 12, 17}, {18, 17, 21, 17}},
-    User = {{4, 21, 4, 18, 8, 14, 16, 14, 20, 18, 20, 21}},
-    Eye = {{2, 12, 6, 7, 12, 5, 18, 7, 22, 12, 18, 17, 12, 19, 6, 17, 2, 12}},
-    Folder = {{3, 5, 10, 5, 13, 8, 21, 8, 21, 20, 3, 20, 3, 5}},
-    Star = {{12, 2, 15, 9, 22, 9, 17, 14, 19, 21, 12, 17, 5, 21, 7, 14, 2, 9, 9, 9, 12, 2}},
-    Menu = {{3, 6, 21, 6}, {3, 12, 21, 12}, {3, 18, 21, 18}},
-    Info = {{12, 11, 12, 17}, {12, 7, 12, 8}},
-    Search = {{15, 15, 21, 21}},
-    Plus = {{4, 12, 20, 12}, {12, 4, 12, 20}},
-    Minus = {{4, 12, 20, 12}},
-    Close = {{5, 5, 19, 19}, {19, 5, 5, 19}},
-    Collapse = {{4, 16, 12, 8, 20, 16}},
-    Expand = {{4, 8, 12, 16, 20, 8}},
-    Check = {{3, 12, 9, 18, 21, 5}},
-    Code = {{8, 5, 2, 12, 8, 19}, {16, 5, 22, 12, 16, 19}, {14, 3, 10, 21}},
-    Heart = {{12, 21, 3, 12, 3, 7, 6, 4, 10, 4, 12, 7, 14, 4, 18, 4, 21, 7, 21, 12, 12, 21}},
-    Clock = {{12, 5, 12, 12, 17, 15}},
-    Sun = {},
-    Moon = {{16, 3, 10, 4, 5, 8, 4, 14, 7, 19, 13, 21, 19, 18, 21, 14, 16, 15, 12, 12, 12, 7, 16, 3}},
-    Diamond = {{12, 2, 22, 12, 12, 22, 2, 12, 12, 2}},
-    List = {{3, 5, 5, 5}, {9, 5, 21, 5}, {3, 12, 5, 12}, {9, 12, 21, 12}, {3, 19, 5, 19}, {9, 19, 21, 19}},
-    Bolt = {{14, 2, 4, 14, 11, 14, 9, 22, 20, 9, 13, 9, 14, 2}},
-    Snow = {{2, 12, 22, 12}, {7, 3, 17, 21}, {7, 21, 17, 3}}
+-- Image presets. Preserve the old Snow name and both spellings of Snowflake.
+local iconIds = {
+    Bolt = "78448098168568",
+    Check = "77216915657818",
+    Clock = "96714408085433",
+    Close = "76491990024731",
+    Code = "140013014943385",
+    Collapse = "103494810784091",
+    Diamond = "131786670465710",
+    Expand = "126811543057236",
+    Eye = "7035631382",
+    Folder = "137882818389597",
+    Grid = "134855699168308",
+    Heart = "125373934805238",
+    Home = "130068439240504",
+    Info = "76311199408449",
+    List = "1365082797",
+    Menu = "83336503449219",
+    Minus = "82235228007110",
+    Moon = "15606171585",
+    Plus = "97347592181196",
+    Search = "112577361513774",
+    Settings = "7059346373",
+    Snowflake = "14443362047",
+    Star = "138880939782808",
+    Sun = "8509432937",
+    User = "81489458260315"
 }
 
-local rings = {
-    User = {12, 7, 8},
-    Eye = {12, 12, 6},
-    Info = {12, 12, 19},
-    Search = {10, 10, 14},
-    Clock = {12, 12, 19},
-    Sun = {12, 12, 9}
-}
-for input = 0, 7 do
-    local a = input * math.pi / 4
-    local x, y = math.cos(a), math.sin(a)
-    table.insert(paths.Sun, {12 + x * 7, 12 + y * 7, 12 + x * 10, 12 + y * 10})
-end
-for name in pairs(paths) do
-    AreumUI.Icons[name] = name
-end
-
--- Inset each bend and sample a short quadratic curve. Straight lines
--- (including snowflake arms) still use just one rounded segment.
-local function drawPath(box, path, color, size)
-    local thickness = math.clamp(size / 17, 1, 1.4)
-    local function segment(a, b)
-        local d = b - a
-        if d.Magnitude < 0.01 then
-            return
-        end
-
-        local mid = (a + b) / 48
-        rounded(create("Frame", box, {
-            AnchorPoint = center,
-            Position = fromScale(mid.X, mid.Y),
-            Size = udim2(d.Magnitude / 24, 1, 0, thickness),
-            Rotation = math.deg(math.atan2(d.Y, d.X)),
-            BackgroundColor3 = color,
-            BackgroundTransparency = 0
-        }), 8)
-    end
-
-    local points = {}
-    for i = 1, #path, 2 do
-        table.insert(points, Vector2.new(path[i], path[i + 1]))
-    end
-
-    local closed = points[1] == points[#points]
-    if closed then
-        table.remove(points)
-    end
-
-    local start, last
-    for i, point in ipairs(points) do
-        local before = points[i - 1] or (closed and points[#points])
-        local after = points[i + 1] or (closed and points[1])
-        if before and after then
-            local incoming, outgoing = before - point, after - point
-            local radius = math.min(1.9, incoming.Magnitude * 0.4, outgoing.Magnitude * 0.4)
-            local a = point + incoming.Unit * radius
-            local b = point + outgoing.Unit * radius
-            local midpoint = (a + point * 2 + b) / 4
-            if last then
-                segment(last, a)
-            end
-            start = start or a
-            segment(a, midpoint)
-            segment(midpoint, b)
-            last = b
-        else
-            if last then
-                segment(last, point)
-            end
-            last = point
-        end
-    end
-    if closed then
-        segment(last, start)
-    end
+for name, id in pairs(iconIds) do
+    AreumUI.Icons[name] = "rbxassetid://" .. id
 end
 
 local function icon(parent, name, size, color)
-    local image = formatAssetId(name)
-    local box = create("Frame", parent, {
+    if name == "Snow" or name == "Snowflace" then
+        name = "Snowflake"
+    end
+    local image = AreumUI.Icons[name] or formatAssetId(name)
+    return create("ImageLabel", parent, {
         Name = "Icon",
         AnchorPoint = center,
         Position = fromScale(0.5, 0.5),
-        Size = fromOffset(size, size)
+        Size = fromOffset(size, size),
+        BackgroundTransparency = 1,
+        Image = image ~= "" and image or AreumUI.Icons.Grid,
+        ImageColor3 = color,
+        ScaleType = Enum.ScaleType.Fit
     })
-    if image ~= "" then
-        create("ImageLabel", box, {
-            Size = fromScale(1, 1),
-            Image = image,
-            ImageColor3 = color,
-            ScaleType = Enum.ScaleType.Fit
-        })
-        return box
-    end
-    local function outline(x, y, diameter, radius)
-        local shape = rounded(create("Frame", box, {
-            AnchorPoint = center,
-            Position = fromScale(x / 24, y / 24),
-            Size = fromScale(diameter / 24, diameter / 24)
-        }), radius)
-        create("UIStroke", shape, {
-            Color = color,
-            LineJoinMode = Enum.LineJoinMode.Round,
-            Thickness = math.clamp(size / 17, 1, 1.4)
-        })
-    end
+end
 
-    local preset = paths[name] and name or "Grid"
-    if preset == "Grid" then
-        for _, x in ipairs({6.5, 17.5}) do
-            for _, y in ipairs({6.5, 17.5}) do
-                outline(x, y, 7.5, 2)
-            end
-        end
-    elseif preset == "Settings" then
-        outline(9, 7, 6, 100)
-        outline(15, 17, 6, 100)
-    elseif rings[preset] then
-        local ring = rings[preset]
-        outline(ring[1], ring[2], ring[3], 100)
-    end
-    for _, path in ipairs(paths[preset]) do
-        drawPath(box, path, color, size)
-    end
-    return box
+-- Show the correct artwork immediately, with a small centered tap animation.
+function Window:_setChevron(image, expanded)
+    image.Image = expanded and AreumUI.Icons.Collapse or AreumUI.Icons.Expand
+    local pulse = image:FindFirstChildOfClass("UIScale") or create("UIScale", image, {})
+    pulse.Scale = 0.83
+    self:_tween(pulse, "Scale", 1, 0.2)
 end
 
 -- Theme selection
@@ -509,12 +409,9 @@ function Window:_refreshSnow()
     self.SnowLayer = layer
     local random = Random.new()
     for i = 1, self.SnowCount do
-        local flake = icon(layer, "Snow", random:NextInteger(7, 13), hex("E3F4FF"))
+        local flake = icon(layer, "Snowflake", random:NextInteger(10, 16), hex("E3F4FF"))
         flake.Visible = false
-        local alpha = random:NextNumber(0.32, 0.68)
-        for _, arm in ipairs(flake:GetChildren()) do
-            arm.BackgroundTransparency = alpha
-        end
+        flake.ImageTransparency = random:NextNumber(0.32, 0.68)
         local function fall()
             if self.SnowLayer ~= layer then
                 return
@@ -729,11 +626,14 @@ function Window:SetCollapsed(on)
     self.Collapsed = on
     self:_refreshSnow()
     local frame = self.MainFrame
-    local pos = frame.AbsolutePosition - self.Root.AbsolutePosition
+    -- Keep the title bar in place as height changes around the center pivot.
+    local area = self.Root.AbsoluteSize
     local target = on and fromOffset(self.ExpandedSize.X.Offset, 60) or self.ExpandedSize
-    local top = math.min(pos.Y, math.max(0, self.Root.AbsoluteSize.Y - target.Y.Offset))
-    self:_tween(frame, "Position", fromOffset(pos.X, top), 0.26)
-    self:_tween(self.CollapseIcon, "Rotation", on and 180 or 0, 0.22)
+    local x = frame.Position.X.Scale * area.X + frame.Position.X.Offset
+    local y = frame.Position.Y.Scale * area.Y + frame.Position.Y.Offset
+    local top = math.clamp(y - frame.Size.Y.Offset / 2, 0, math.max(0, area.Y - target.Y.Offset))
+    self:_tween(frame, "Position", fromOffset(x, top + target.Y.Offset / 2), 0.26)
+    self:_setChevron(self.CollapseIcon, not on)
     self.ContentFrame.Visible = true
     self.Sidebar.Visible = true
     self:_tween(frame, "Size", target, 0.26, function()
@@ -830,6 +730,8 @@ function AreumUI:CreateWindow(config)
     window.Root = root
     local main = rounded(create("Frame", root, {
         Name = "Window",
+        AnchorPoint = center,
+        Position = fromScale(0.5, 0.5),
         ClipsDescendants = true,
         Visible = false,
         Size = fromOffset(720, 470)
@@ -926,7 +828,7 @@ function AreumUI:CreateWindow(config)
         window:_finishDrag()
         window.ExpandedSize = fromOffset(width, height)
         window:_tween(main, "Size", window.Collapsed and fromOffset(width, 60) or window.ExpandedSize, 0)
-        window:_tween(main, "Position", fromOffset((a.X - width) / 2, (a.Y - (window.Collapsed and 60 or height)) / 2), 0)
+        window:_tween(main, "Position", fromScale(0.5, 0.5), 0)
         content.Visible = not window.Collapsed
         side.Visible = not window.Collapsed
         local compact = width < 550
@@ -1366,7 +1268,7 @@ function Tab:CreateDropdown(options)
         if opened then
             panel.Visible = true
         end
-        window:_tween(arrow, "Rotation", opened and 180 or 0)
+        window:_setChevron(arrow, opened)
         window:_tween(row, "Size", udim2(1, -5, 0, opened and 62 + h or 54), 0.27, function()
             panel.Visible = opened
         end)
