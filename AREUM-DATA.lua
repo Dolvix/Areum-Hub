@@ -9,7 +9,7 @@ Data.AvailableKeys = {
 }
 
 Data.BannedIds = {
-    -- {User = 123456789, Reason = "Example", UnbanDate = -1},
+    {User = 6050294663, Reason = "Ban Evading.", UnbanDate = -1},
 }
 
 return Data
