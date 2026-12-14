@@ -57,8 +57,8 @@ local function loadLibrary()
         fail("The returned table has no CreateWindow method.")
     end
 
-    if library.Version ~= "4.1.0" then
-        fail("Expected library version 4.1.0, received " .. tostring(library.Version) .. ".")
+    if library.Version ~= "407" then
+        fail("Expected library version 407, received " .. tostring(library.Version) .. ".")
     end
 
     return library
