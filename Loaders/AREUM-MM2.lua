@@ -1,6 +1,6 @@
 -- Areum Hub | MM2 UI test loader
 -- Runtime: _G.AreumMM2.Parameters, .Actions, .SelectedUserId, .Tick and .Running
--- Only the interface is implemented. No gameplay action runs in this file.
+-- Local interface, movement, collision protection and visual effects.
 
 -- Stop before creating UI, accessing storage or requesting any remote modules.
 if game.PlaceId ~= 142823291 then
@@ -772,10 +772,325 @@ local cancelAutoSave
 local playerIds = {}
 local playerLabels = {}
 
+-- Local visual overrides only. Keep the original values for unload.
+local Lighting = game:GetService("Lighting")
+local bright = {
+    Ambient = Color3.new(1, 1, 1),
+    OutdoorAmbient = Color3.new(1, 1, 1),
+    Brightness = 2,
+    GlobalShadows = false,
+}
+local originalLight
+local skyFaces = {"SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp"}
+local sky, originalFaces, appliedImage
+local visualSettings = {}
+local roleBox
+
+local function setFullbright(enabled)
+    if enabled and not originalLight then
+        originalLight = {}
+        for key, value in pairs(bright) do
+            originalLight[key] = Lighting[key]
+            Lighting[key] = value
+        end
+    elseif not enabled and originalLight then
+        for key, value in pairs(originalLight) do
+            if Lighting[key] == bright[key] then Lighting[key] = value end
+        end
+        originalLight = nil
+    end
+end
+
+local function restoreSky()
+    if not sky then return end
+    if originalFaces then
+        for key, value in pairs(originalFaces) do
+            if sky[key] == appliedImage then sky[key] = value end
+        end
+    else
+        sky:Destroy()
+    end
+    sky, originalFaces, appliedImage = nil, nil, nil
+end
+
+local function updateSky(enabled, text, notify)
+    local input = tostring(text or ""):match("^%s*(.-)%s*$")
+    local id = input:match("^rbxassetid://(%d+)$") or input:match("^(%d+)$")
+    if not enabled or not id or not id:find("[1-9]") then
+        restoreSky()
+        if enabled and notify then
+            Window:Notify({Title = "Skybox", Description = "Enter a positive image ID or rbxassetid:// ID.", Icon = "Info"})
+        end
+        return
+    end
+
+    local image = "rbxassetid://" .. id
+    if sky and sky.Parent ~= Lighting then restoreSky() end
+    if image == appliedImage then return end
+    if not sky then
+        sky = Lighting:FindFirstChildOfClass("Sky")
+        if sky then
+            originalFaces = {}
+            for _, key in ipairs(skyFaces) do originalFaces[key] = sky[key] end
+        else
+            sky = Instance.new("Sky")
+        end
+    end
+    appliedImage = image
+    for _, key in ipairs(skyFaces) do sky[key] = image end
+    if not sky.Parent then sky.Parent = Lighting end
+end
+
+-- Client-side effects share the existing tick and are discarded on unload.
+local function createLocalEffects()
+    local localPlayer = Players.LocalPlayer
+    local collection = game:GetService("CollectionService")
+    local folder = Instance.new("Folder")
+    folder.Name = "AreumLocalEffects"
+    folder.Parent = workspace
+
+    -- Record values separately for each character and only write on changes.
+    local humanoid
+    local saved, applied = {}, {}
+    local function override(key, value)
+        if value == nil then
+            if saved[key] ~= nil and humanoid.Parent and humanoid[key] == applied[key] then
+                humanoid[key] = saved[key]
+            end
+            saved[key], applied[key] = nil, nil
+        elseif applied[key] ~= value then
+            if saved[key] == nil then saved[key] = humanoid[key] end
+            humanoid[key] = value
+            applied[key] = value
+        end
+    end
+
+    local function resetMovement()
+        if not humanoid then return end
+        override("WalkSpeed", nil)
+        override("JumpPower", nil)
+        override("UseJumpPower", nil)
+        humanoid = nil
+    end
+
+    local function movement(character, values)
+        local current = character and character:FindFirstChildOfClass("Humanoid")
+        if current ~= humanoid then
+            resetMovement()
+            humanoid = current
+        end
+        if not humanoid then return end
+        override("WalkSpeed", values.walkspeed and values.walkspeed_speed or nil)
+        override("UseJumpPower", values.jumppower and true or nil)
+        override("JumpPower", values.jumppower and values.jumppower_strengh or nil)
+    end
+
+    -- The top of this four-stud slab is exactly ten studs above destruction.
+    local floor
+    local function antiVoid(character, enabled)
+        local root = enabled and character and character:FindFirstChild("HumanoidRootPart")
+        if not root and not floor then return end
+        local height = workspace.FallenPartsDestroyHeight
+        if not root or height ~= height or math.abs(height) == math.huge then
+            if floor then
+                floor:Destroy()
+                floor = nil
+            end
+            return
+        end
+        if not floor then
+            floor = Instance.new("Part")
+            floor.Name = "VoidGuard"
+            floor.Size = Vector3.new(512, 4, 512)
+            floor.Anchored = true
+            floor.CanCollide = true
+            floor.CanTouch = false
+            floor.Transparency = 1
+            floor.CastShadow = false
+        end
+        local pos = root.Position
+        local center = floor.Position
+        if not floor.Parent or center.Y ~= height + 8
+            or math.abs(center.X - pos.X) > 128 or math.abs(center.Z - pos.Z) > 128 then
+            floor.Position = Vector3.new(pos.X, height + 8, pos.Z)
+            floor.Parent = folder
+        end
+    end
+
+    -- Pair only collidable avatar parts. Never disable contact with the map.
+    local links = {}
+    local tracked = {}
+    local function forget(character, record)
+        record.added:Disconnect()
+        record.removing:Disconnect()
+        tracked[character] = nil
+    end
+
+    local function collectParts(character, parts)
+        if not character or not character:IsDescendantOf(workspace) then return end
+        local record = tracked[character]
+        if not record then
+            local candidates = {}
+            local function add(part)
+                if part:IsA("BasePart") then candidates[part] = true end
+            end
+            record = {parts = candidates}
+            tracked[character] = record
+            record.added = character.DescendantAdded:Connect(add)
+            record.removing = character.DescendantRemoving:Connect(function(part)
+                candidates[part] = nil
+            end)
+            for _, part in ipairs(character:GetDescendants()) do add(part) end
+        end
+        record.active = true
+        for part in pairs(record.parts) do
+            if part.CanCollide then parts[part] = true end
+        end
+    end
+
+    local function antiFling(character, enabled, roster)
+        if not enabled and not next(links) and not next(tracked) then return end
+        local own, others = {}, {}
+        if enabled and character then
+            collectParts(character, own)
+            for _, player in ipairs(roster) do
+                if player ~= localPlayer then collectParts(player.Character, others) end
+            end
+        end
+        for model, record in pairs(tracked) do
+            if not record.active then forget(model, record) end
+            record.active = false
+        end
+        for a, row in pairs(links) do
+            for b, joint in pairs(row) do
+                if not own[a] or not others[b] or not joint.Parent then
+                    joint:Destroy()
+                    row[b] = nil
+                end
+            end
+            if not own[a] then links[a] = nil end
+        end
+        for a in pairs(own) do
+            local row = links[a] or {}
+            links[a] = row
+            for b in pairs(others) do
+                if not row[b] then
+                    local joint = Instance.new("NoCollisionConstraint")
+                    joint.Part0, joint.Part1 = a, b
+                    joint.Parent = folder
+                    row[b] = joint
+                end
+            end
+        end
+    end
+
+    -- Use public role labels, with death taking priority over team colors.
+    local colors = {
+        everyone = Color3.fromRGB(180, 161, 255),
+        innocents = Color3.fromRGB(0, 255, 0),
+        murderer = Color3.fromRGB(255, 0, 0),
+        sheriff = Color3.fromRGB(0, 0, 255),
+        bodies = Color3.fromRGB(150, 150, 150),
+        gun = Color3.fromRGB(255, 206, 86),
+    }
+    local roles = {
+        innocent = "innocents", innocents = "innocents",
+        murderer = "murderer", murder = "murderer",
+        sheriff = "sheriff", dead = "bodies",
+    }
+    local function highlightGroup(player, model)
+        local human = model:FindFirstChildOfClass("Humanoid")
+        if (human and human.Health <= 0) or player:GetAttribute("Alive") == false then
+            return "bodies"
+        end
+        local role = player:GetAttribute("Role") or model:GetAttribute("Role")
+        local team = player.Team
+        local teamRole = team and not player.Neutral and roles[team.Name:lower()]
+        if teamRole == "bodies" then return "bodies" end
+        return roles[tostring(role):lower()] or teamRole or "everyone"
+    end
+
+    local highlights = {}
+    local function visuals(values, roster)
+        local wanted = {}
+        if roster then
+            for _, player in ipairs(roster) do
+                local model = player.Character
+                if player == localPlayer or not model or not model:IsDescendantOf(workspace) then continue end
+                local group = highlightGroup(player, model)
+                if values.esp_everyone or values["esp_" .. group] then
+                    wanted[model] = colors[group]
+                end
+            end
+        end
+        local function tagged(tag, color)
+            for _, object in ipairs(collection:GetTagged(tag)) do
+                if object:IsDescendantOf(workspace) and (object:IsA("Model") or object:IsA("BasePart")) then
+                    wanted[object] = color
+                end
+            end
+        end
+        if values.esp_bodies or values.esp_everyone then tagged("Body", colors.bodies) end
+        if values.esp_gun then tagged("DroppedGun", colors.gun) end
+
+        for target, mark in pairs(highlights) do
+            if not wanted[target] then
+                mark:Destroy()
+                highlights[target] = nil
+            end
+        end
+        local outline = (values.esp_outline_transparency or 0) / 100
+        local fill = (values.esp_fill_transparency or 50) / 100
+        for target, color in pairs(wanted) do
+            local mark = highlights[target]
+            if not mark then
+                mark = Instance.new("Highlight")
+                mark.Adornee = target
+                mark.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                highlights[target] = mark
+            end
+            if mark.FillColor ~= color then mark.FillColor, mark.OutlineColor = color, color end
+            if math.abs(mark.FillTransparency - fill) > 0.0001 then mark.FillTransparency = fill end
+            if math.abs(mark.OutlineTransparency - outline) > 0.0001 then mark.OutlineTransparency = outline end
+            if not mark.Parent then mark.Parent = folder end
+        end
+    end
+
+    local function update(values)
+        local character = localPlayer.Character
+        local needsHighlights = values.esp_bodies or values.esp_everyone or values.esp_innocents
+            or values.esp_murderer or values.esp_sheriff
+        local roster = (needsHighlights or values.anti_fling) and Players:GetPlayers() or nil
+        movement(character, values)
+        antiVoid(character, values.anti_void)
+        antiFling(character, values.anti_fling, roster)
+        visuals(values, needsHighlights and roster or nil)
+    end
+
+    local function cleanup()
+        for model, record in pairs(tracked) do forget(model, record) end
+        folder:Destroy()
+        table.clear(links)
+        table.clear(highlights)
+        resetMovement()
+    end
+    return update, cleanup
+end
+
+local updateEffects, clearEffects
+
 local function stopSession()
     if stopped then return end
     stopped = true
     runtime.Running = false
+    if clearEffects then
+        clearEffects()
+        updateEffects, clearEffects = nil, nil
+    end
+    runtime.LocalRole = nil
+    roleBox = nil
+    setFullbright(false)
+    restoreSky()
     if loopThread and loopThread ~= coroutine.running() and coroutine.status(loopThread) == "suspended" then
         task.cancel(loopThread)
     end
@@ -819,13 +1134,41 @@ local function attachSession(window)
 end
 
 -- Main loop ----------------------------------------------------------------
+
+local function DetermineRole(player: Player, character: Model?)
+    if not player then return "Unknown" end
+    local alive = player:GetAttribute("Alive")
+    if alive == false then return "Dead" end
+    if not character then return "Unknown" end
+
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local function hasTool(name)
+        return character:FindFirstChild(name) ~= nil
+            or (backpack ~= nil and backpack:FindFirstChild(name) ~= nil)
+    end
+
+    if hasTool("Knife") then return "Murderer" end
+    if hasTool("Gun") then return "Sheriff" end
+    if alive == true and backpack then return "Innocent" end
+    return "Unknown"
+end
+
+local function refreshRole()
+    local player = Players.LocalPlayer
+    local role = DetermineRole(player, player.Character)
+    if runtime.LocalRole == role then return end
+    runtime.LocalRole = role
+    if roleBox then roleBox.Text = role end
+end
+
 local function mainLoop(values, clicks, elapsed)
-    -- Intentionally UI-only. No character, movement, combat or game changes.
-    -- The current tick's inputs are available here for future test code.
+    refreshRole()
+    updateEffects(values)
 end
 
 local function startMainLoop()
     if stopped or loopThread then return end
+    updateEffects, clearEffects = createLocalEffects()
     runtime.Running = true
     loopThread = task.spawn(function()
         while runtime.Running do
@@ -1126,6 +1469,11 @@ end
 -- Validate the entire record before changing a single control.
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
+    -- Profiles created before the Visuals tab have no entries for its controls.
+    for id in pairs(visualSettings) do
+        if config.values[id] == nil then config.values[id] = entries[id].options.Default end
+    end
+    if config.values.fling_role == "Murder" then config.values.fling_role = "Murderer" end
     -- Older MM2 builds called the coin slider "intensity".
     if config.values.farm_coin_amount == nil then
         config.values.farm_coin_amount = config.values.intensity
@@ -1185,8 +1533,13 @@ local function applyConfig(config)
             control:Set(value, true)
             value = control:Get()
         end
-        entry.options.Callback(value)
+        if entry.id ~= "skychanger" and entry.id ~= "skybox_id" then
+            entry.options.Callback(value)
+        else
+            syncEntry(entry)
+        end
     end
+    updateSky(parameters.skychanger, parameters.skybox_id, true)
     restorePosition(Window.MainFrame, config.window)
     restorePosition(Window.MobileButton, config.launcher)
 end
@@ -1627,6 +1980,9 @@ local function buildHome(Home, AreumUI)
         Text = libraryInfo(AreumUI)
     })
 
+    roleBox = Home:CreateInfoBox({Name = "Your role", Text = "Unknown"})
+    refreshRole()
+
     Home:CreateSection("Navigation")
 
     local function goTo(tabName)
@@ -1994,6 +2350,10 @@ local function buildPlayerTab(PlayerTab)
 end
 
 local function buildVisuals(Visuals)
+    local function visual(tab, id, kind, options)
+        visualSettings[id] = true
+        return setting(tab, id, kind, options)
+    end
     Visuals:CreateInfoBox({
         Name = "Visuals Tab Info:",
         Text = [[
@@ -2005,67 +2365,69 @@ local function buildVisuals(Visuals)
 
     Visuals:CreateSection("World | World Configuration")
 
-    setting(Visuals, "fullbright", "Toggle", {
+    visual(Visuals, "fullbright", "Toggle", {
         Name = "Fullbright",
+        Callback = setFullbright,
         Default = false,
     })
 
-    setting(Visuals, "skychanger", "Toggle", {
+    visual(Visuals, "skychanger", "Toggle", {
         Name = "Skybox Changer",
+        Callback = function(enabled)
+            updateSky(enabled, parameters.skybox_id, true)
+        end,
         Default = false,
     })
 
-    setting(Visuals, "skybox_id", "TextBox", {
+    visual(Visuals, "skybox_id", "TextBox", {
         Name = "Set Skybox ID",
         Default = "",
         Placeholder = "rbxassetid://..",
         Callback = function(text)
-            if text ~= "" and tonumber(text) then
-                
-            end
+            updateSky(parameters.skychanger, text, true)
         end
     })
 
     Visuals:CreateSection("Visuals | ESPs & Traces")
 
-    setting(Visuals, "esp_everyone", "Toggle", {
+    visual(Visuals, "esp_everyone", "Toggle", {
         Name = "ESP Everyone",
         Default = false,
     })
 
-    setting(Visuals, "esp_innocents", "Toggle", {
+    visual(Visuals, "esp_innocents", "Toggle", {
         Name = "ESP Innocents",
         Default = false,
     })
 
-    setting(Visuals, "esp_murderer", "Toggle", {
+    visual(Visuals, "esp_murderer", "Toggle", {
         Name = "ESP Murderer",
         Default = false,
     })
 
-    setting(Visuals, "esp_sheriff", "Toggle", {
+    visual(Visuals, "esp_sheriff", "Toggle", {
         Name = "ESP Sheriff",
         Default = false,
     })
 
-    setting(Visuals, "esp_bodies", "Toggle", {
+    visual(Visuals, "esp_bodies", "Toggle", {
         Name = "ESP Bodies",
         Default = false,
     })
 
-    setting(Visuals, "esp_gun", "Toggle", {
+    visual(Visuals, "esp_gun", "Toggle", {
         Name = "ESP Gun",
         Default = false,
     })
 
-    setting(Visuals, "tracers", "Toggle", {
+    visual(Visuals, "tracers", "Toggle", {
         Name = "Tracers",
         Default = false,
     })
 
     Visuals:CreateSection("Visuals | Configurations")
 
-    setting(Visuals, "esp_outline_transparency", "Slider", {
+    visual(Visuals, "esp_outline_transparency", "Slider", {
         Name = "ESP Outline Transparency",
         Min = 0,
         Max = 100,
@@ -2074,7 +2436,7 @@ local function buildVisuals(Visuals)
         Suffix = "%",
     })
 
-    setting(Visuals, "esp_fill_transparency", "Slider", {
+    visual(Visuals, "esp_fill_transparency", "Slider", {
         Name = "ESP Fill Transparency",
         Min = 0,
         Max = 100,
@@ -2085,7 +2447,7 @@ local function buildVisuals(Visuals)
 
     Visuals:CreateSection("Visuals | In-Game UI")
 
-    setting(Visuals, "death_screen", "Toggle", {
+    visual(Visuals, "death_screen", "Toggle", {
         Name = "Death Screen Hidden",
         Default = false,
     })
