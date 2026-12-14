@@ -841,6 +841,24 @@ local function updateSky(enabled, text, notify)
     if not sky.Parent then sky.Parent = Lighting end
 end
 
+local function DetermineRole(player: Player, character: Model?)
+    if not player then return "Unknown" end
+    local alive = player:GetAttribute("Alive")
+    if alive == false then return "Dead" end
+    if not character then return "Unknown" end
+
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local function hasTool(name)
+        return character:FindFirstChild(name) ~= nil
+            or (backpack ~= nil and backpack:FindFirstChild(name) ~= nil)
+    end
+
+    if hasTool("Knife") then return "Murderer" end
+    if hasTool("Gun") then return "Sheriff" end
+    if alive == true then return "Innocent" end
+    return "Unknown"
+end
+
 -- Client-side effects share the existing tick and are discarded on unload.
 local function createLocalEffects()
     local localPlayer = Players.LocalPlayer
@@ -984,49 +1002,120 @@ local function createLocalEffects()
         end
     end
 
-    -- Use public role labels, with death taking priority over team colors.
     local colors = {
-        everyone = Color3.fromRGB(180, 161, 255),
         innocents = Color3.fromRGB(0, 255, 0),
         murderer = Color3.fromRGB(255, 0, 0),
         sheriff = Color3.fromRGB(0, 0, 255),
         bodies = Color3.fromRGB(150, 150, 150),
         gun = Color3.fromRGB(255, 206, 86),
     }
-    local roles = {
-        innocent = "innocents", innocents = "innocents",
-        murderer = "murderer", murder = "murderer",
-        sheriff = "sheriff", dead = "bodies",
+    local groupByRole = {
+        Innocent = "innocents",
+        Murderer = "murderer",
+        Sheriff = "sheriff",
+        Dead = "bodies",
     }
-    local function highlightGroup(player, model)
-        local human = model:FindFirstChildOfClass("Humanoid")
-        if (human and human.Health <= 0) or player:GetAttribute("Alive") == false then
-            return "bodies"
+
+    -- Resolve roles on the main tick. Only project existing lines per frame.
+    local lines = {}
+    local overlay, renderConnection
+
+    local function drawTracers()
+        local camera = workspace.CurrentCamera
+        if not camera then
+            overlay.Enabled = false
+            return
         end
-        local role = player:GetAttribute("Role") or model:GetAttribute("Role")
-        local team = player.Team
-        local teamRole = team and not player.Neutral and roles[team.Name:lower()]
-        if teamRole == "bodies" then return "bodies" end
-        return roles[tostring(role):lower()] or teamRole or "everyone"
+        if not overlay.Enabled then overlay.Enabled = true end
+        local size = camera.ViewportSize
+        local x, y = size.X * 0.5, size.Y
+        for part, line in pairs(lines) do
+            if not part:IsDescendantOf(workspace) then
+                line.Visible = false
+                continue
+            end
+            local point, visible = camera:WorldToViewportPoint(part.Position)
+            line.Visible = visible and point.Z > 0
+            if not line.Visible then continue end
+            local dx, dy = point.X - x, point.Y - y
+            line.Position = UDim2.fromOffset(x + dx * 0.5, y + dy * 0.5)
+            line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 2)
+            line.Rotation = math.deg(math.atan2(dy, dx))
+        end
+    end
+
+    local function clearTracers()
+        if renderConnection then
+            renderConnection:Disconnect()
+            renderConnection = nil
+        end
+        if overlay then
+            overlay:Destroy()
+            overlay = nil
+        end
+        table.clear(lines)
+    end
+
+    local function syncTracers(targets)
+        if not targets or not next(targets) then
+            if overlay then clearTracers() end
+            return
+        end
+        if not overlay then
+            overlay = Instance.new("ScreenGui")
+            overlay.Name = "AreumTracers"
+            overlay.ResetOnSpawn = false
+            overlay.ScreenInsets = Enum.ScreenInsets.None
+            overlay.DisplayOrder = Window.ScreenGui.DisplayOrder - 1
+            overlay.Parent = Window.ScreenGui.Parent
+            renderConnection = game:GetService("RunService").PreRender:Connect(drawTracers)
+        end
+        for part, line in pairs(lines) do
+            if not targets[part] then
+                line:Destroy()
+                lines[part] = nil
+            end
+        end
+        for part, color in pairs(targets) do
+            local line = lines[part]
+            if not line then
+                line = Instance.new("Frame")
+                line.Name = "Tracer"
+                line.AnchorPoint = Vector2.new(0.5, 0.5)
+                line.BorderSizePixel = 0
+                line.BackgroundTransparency = 0.12
+                line.Visible = false
+                line.Parent = overlay
+                lines[part] = line
+            end
+            if line.BackgroundColor3 ~= color then line.BackgroundColor3 = color end
+        end
     end
 
     local highlights = {}
     local function visuals(values, roster)
         local wanted = {}
+        local targets = values.tracers and {} or nil
         if roster then
             for _, player in ipairs(roster) do
                 local model = player.Character
                 if player == localPlayer or not model or not model:IsDescendantOf(workspace) then continue end
-                local group = highlightGroup(player, model)
-                if values.esp_everyone or values["esp_" .. group] then
+                local group = groupByRole[DetermineRole(player, model)]
+                if targets and group then
+                    local part = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                        or model:FindFirstChild("Head")
+                    if part and part:IsA("BasePart") then targets[part] = colors[group] end
+                end
+                if group and (values.esp_everyone or values["esp_" .. group]) then
                     wanted[model] = colors[group]
                 end
             end
         end
+        syncTracers(targets)
         local function tagged(tag, color)
             for _, object in ipairs(collection:GetTagged(tag)) do
                 if object:IsDescendantOf(workspace) and (object:IsA("Model") or object:IsA("BasePart")) then
-                    wanted[object] = color
+                    wanted[object] = wanted[object] or color
                 end
             end
         end
@@ -1058,19 +1147,20 @@ local function createLocalEffects()
 
     local function update(values)
         local character = localPlayer.Character
-        local needsHighlights = values.esp_bodies or values.esp_everyone or values.esp_innocents
+        local needsVisuals = values.tracers or values.esp_bodies or values.esp_everyone or values.esp_innocents
             or values.esp_murderer or values.esp_sheriff
-        local roster = (needsHighlights or values.anti_fling) and Players:GetPlayers() or nil
+        local roster = (needsVisuals or values.anti_fling) and Players:GetPlayers() or nil
         movement(character, values)
         antiVoid(character, values.anti_void)
         antiFling(character, values.anti_fling, roster)
-        visuals(values, needsHighlights and roster or nil)
+        visuals(values, needsVisuals and roster or nil)
     end
 
     local function cleanup()
         for model, record in pairs(tracked) do forget(model, record) end
         folder:Destroy()
         table.clear(links)
+        clearTracers()
         table.clear(highlights)
         resetMovement()
     end
@@ -1134,24 +1224,6 @@ local function attachSession(window)
 end
 
 -- Main loop ----------------------------------------------------------------
-
-local function DetermineRole(player: Player, character: Model?)
-    if not player then return "Unknown" end
-    local alive = player:GetAttribute("Alive")
-    if alive == false then return "Dead" end
-    if not character then return "Unknown" end
-
-    local backpack = player:FindFirstChildOfClass("Backpack")
-    local function hasTool(name)
-        return character:FindFirstChild(name) ~= nil
-            or (backpack ~= nil and backpack:FindFirstChild(name) ~= nil)
-    end
-
-    if hasTool("Knife") then return "Murderer" end
-    if hasTool("Gun") then return "Sheriff" end
-    if alive == true and backpack then return "Innocent" end
-    return "Unknown"
-end
 
 local function refreshRole()
     local player = Players.LocalPlayer
