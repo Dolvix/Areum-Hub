@@ -4,7 +4,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "409"
+        version = "410"
     }
 }
 
@@ -15,7 +15,7 @@ local function loadLibrary(entry, stage)
 
     stage("Libraries", "Downloading " .. entry.name)
     if type(loadstring) ~= "function" then
-        fail("This environment does not support loadstring. Use AREUM-STANDALONE.lua.")
+        fail("Loading AREUM-DATA requires loadstring.")
     end
 
     local downloaded, source = pcall(function()
@@ -70,6 +70,49 @@ local function loadLibrary(entry, stage)
     return library
 end
 
+-- Read the existing repository data module before loading any UI library.
+local accessModule = {
+    name = "Areum Data",
+    url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/AREUM-DATA.lua"
+}
+
+local months = {
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+}
+
+local function formatDate(timestamp)
+    local date = os.date("!*t", timestamp)
+    local day = date.day
+    local suffix = "th"
+    if day < 11 or day > 13 then
+        suffix = ({[1] = "st", [2] = "nd", [3] = "rd"})[day % 10] or "th"
+    end
+    return string.format("%s %d%s, %d", months[date.month], day, suffix, date.year)
+end
+
+local function activeBan(data)
+    assert(type(data.BannedIds) == "table", "Missing BannedIds in AREUM-DATA")
+    local player = game:GetService("Players").LocalPlayer
+    assert(player, "Local player is unavailable")
+    local now = os.time()
+    local latest
+    for _, record in pairs(data.BannedIds) do
+        assert(type(record) == "table" and tonumber(record.User), "Invalid BannedIds record")
+        if tonumber(record.User) == player.UserId then
+            local expiry = record.UnbanDate
+            if expiry == nil or tonumber(expiry) == 0 then
+                return {Reason = record.Reason}
+            end
+            expiry = assert(tonumber(expiry), "Invalid UnbanDate in AREUM-DATA")
+            if expiry > now and (not latest or expiry > latest.UnbanDate) then
+                latest = {Reason = record.Reason, UnbanDate = expiry}
+            end
+        end
+    end
+    return latest
+end
+
 -- The splash is self-contained so it can appear before the first download.
 local TweenService = game:GetService("TweenService")
 local function createSplash()
@@ -107,23 +150,28 @@ local function createSplash()
 
     local px, dim = UDim2.fromOffset, UDim2.new
     local gui = make("ScreenGui", parent, {
-        Name = "AreumStartup", ResetOnSpawn = false, DisplayOrder = 10000000,
+        Name = "AreumStartup", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 10000000,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     })
     local shade = make("Frame", gui, {
-        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("040309"),
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(2, 2), BackgroundColor3 = Color3.fromHex("040309"),
         BackgroundTransparency = 1, BorderSizePixel = 0, Active = true
     })
-    local card = make("CanvasGroup", shade, {
+    -- Only the dimmer is oversized. The cards use the actual screen bounds.
+    local viewport = make("Frame", gui, {
+        BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2
+    })
+    local stack = make("Frame", viewport, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = dim(1, -32, 0, 154), BackgroundTransparency = 1
+    })
+    make("UISizeConstraint", stack, {MaxSize = Vector2.new(386, 154)})
+    local card = make("CanvasGroup", stack, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = dim(0.5, 0, 0.5, 10),
-        Size = dim(1, -32, 0, 154), BackgroundTransparency = 1, GroupTransparency = 1
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1
     })
-    make("UISizeConstraint", card, {MaxSize = Vector2.new(386, 154)})
-    local background = panel(card, px(0, 0), UDim2.fromScale(1, 1), "FFFFFF", 18)
-    make("UIGradient", background, {
-        Color = ColorSequence.new(Color3.fromHex("191422"), Color3.fromHex("0C0B11")),
-        Rotation = 122
-    })
+    panel(card, px(0, 0), UDim2.fromScale(1, 1), "14131B", 16)
 
     local function text(value, x, y, width, size, color)
         return make("TextLabel", card, {
@@ -155,10 +203,7 @@ local function createSplash()
     local count = text("", 24, 84, 48, 12, "CFAEFF")
     count.TextXAlignment = Enum.TextXAlignment.Right
     local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "312B3C", 4)
-    local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "FFFFFF", 4)
-    make("UIGradient", fill, {
-        Color = ColorSequence.new(Color3.fromHex("9867EF"), Color3.fromHex("E1C5FF"))
-    })
+    local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "BDA5FF", 4)
 
     animate(shade, 0.32, {BackgroundTransparency = 0.19})
     animate(card, 0.36, {GroupTransparency = 0, Position = dim(0.5, 0, 0.5, 0)})
@@ -171,8 +216,159 @@ local function createSplash()
         animate(fill, 0.25, {Size = dim(completed / total, 0, 1, 0)})
     end
 
+    -- The drawer is a sibling of the card. Only the drawer slides through the
+    -- clipping frame, so the loading card remains readable during the reveal.
+    function splash:requestKey(data, ban)
+        local blocked = ban ~= nil
+        local height = blocked and 234 or 190
+        local extra = height + 10
+        local groupScale = make("UIScale", stack, {Scale = 1})
+        local function fit()
+            local area = viewport.AbsoluteSize
+            groupScale.Scale = math.max(0.1, math.min(1, (area.Y - 20) / (154 + extra)))
+        end
+        local resize = viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            fit()
+            animate(stack, 0.18, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
+        end)
+        fit()
+
+        local clip = make("Frame", stack, {
+            Name = "DrawerClip", Position = px(0, 164), Size = dim(1, 0, 0, height),
+            BackgroundTransparency = 1, ClipsDescendants = true
+        })
+        local drawer = panel(clip, px(0, -height), dim(1, 0, 0, height), "14131B", 16)
+        local function caption(value, y)
+            return make("TextLabel", drawer, {
+                Position = px(20, y), Size = dim(1, -40, 0, 22),
+                Text = value, BackgroundTransparency = 1,
+                Font = Enum.Font.GothamMedium, TextSize = 14,
+                TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
+            })
+        end
+        caption("Access key", 14)
+        local input = make("TextBox", drawer, {
+            Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
+            BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
+            ClearTextOnFocus = false, TextEditable = not blocked, Active = not blocked,
+            Text = "", PlaceholderText = blocked and "Access restricted" or "Enter your key",
+            TextColor3 = Color3.fromHex("FAF8FF"), PlaceholderColor3 = Color3.fromHex("AAA7BB"),
+            Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+            ClipsDescendants = true, MultiLine = false
+        })
+        make("UICorner", input, {CornerRadius = UDim.new(0, 9)})
+        make("UIPadding", input, {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})
+        local border = make("UIStroke", input, {
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromHex("393745")
+        })
+        input.Focused:Connect(function()
+            animate(border, 0.16, {Color = Color3.fromHex("A48AE2")})
+        end)
+
+        local function action(title, primary)
+            local button = make("TextButton", drawer, {
+                Name = title, Text = title, Font = Enum.Font.GothamMedium, TextSize = 14,
+                Position = primary and dim(0.5, 5, 1, -62) or dim(0, 20, 1, -62),
+                Size = blocked and dim(1, -40, 0, 42) or dim(0.5, -25, 0, 42),
+                BackgroundColor3 = Color3.fromHex(primary and "BDA5FF" or "292733"),
+                TextColor3 = Color3.fromHex(primary and "171322" or "F0EDF9"),
+                BorderSizePixel = 0
+            })
+            make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
+            return button
+        end
+
+        local errorColor = Color3.fromHex("FFA6AE")
+        local unload = action("Unload", false)
+        local resolved = false
+        local decision = Instance.new("BindableEvent")
+        local function finish(result)
+            if resolved then return end
+            resolved = true
+            input.Text = ""
+            input.TextEditable = false
+            decision:Fire(result)
+        end
+        unload.Activated:Connect(function() finish("cancel") end)
+
+        if blocked then
+            local message = make("ScrollingFrame", drawer, {
+                Position = px(20, 94), Size = dim(1, -40, 0, height - 164),
+                BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+                ScrollingDirection = Enum.ScrollingDirection.Y,
+                CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
+            })
+            local reason = tostring(ban.Reason or "No reason provided")
+            local notice = "User is banned from using this loader. Reason: " .. reason
+            if ban.UnbanDate then
+                notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
+            else
+                notice ..= "\nThis ban is permanent."
+            end
+            make("TextLabel", message, {
+                Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                Text = notice, TextWrapped = true, TextColor3 = errorColor,
+                TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+                Font = Enum.Font.Gotham, TextSize = 13, BackgroundTransparency = 1
+            })
+        else
+            local enter = action("Enter", true)
+            local hint = caption("3 attempts remaining", 93)
+            hint.TextColor3 = Color3.fromHex("B7B3C5")
+            hint.TextSize = 13
+            local remaining = 3
+
+            local function submit()
+                if resolved then return end
+                local key = input.Text:match("^%s*(.-)%s*$")
+                if key == "" then
+                    hint.Text = "Enter a key to continue."
+                    return
+                end
+                if table.find(data.AvailableKeys, key) then
+                    finish("accepted")
+                    return
+                end
+                remaining -= 1
+                input.Text = ""
+                hint.TextColor3 = errorColor
+                animate(border, 0.16, {Color = errorColor})
+                if remaining == 0 then
+                    hint.Text = "Too many attempts. Unloading..."
+                    finish("limit")
+                else
+                    hint.Text = remaining == 1 and "Invalid key. 1 attempt left."
+                        or "Invalid key. 2 attempts left."
+                end
+            end
+            enter.Activated:Connect(submit)
+            input.FocusLost:Connect(function(pressedEnter)
+                animate(border, 0.16, {Color = Color3.fromHex("393745")})
+                if pressedEnter then submit() end
+            end)
+            input.ReturnPressedFromOnScreenKeyboard:Connect(submit)
+        end
+
+        animate(stack, 0.36, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
+        animate(drawer, 0.40, {Position = px(0, 0)})
+        local result = decision.Event:Wait()
+        decision:Destroy()
+        resize:Disconnect()
+        if result == "limit" then task.wait(0.65) end
+        animate(drawer, 0.24, {Position = px(0, -height)})
+        animate(stack, 0.3, {Position = dim(0.5, 0, 0.5, 0)})
+        animate(groupScale, 0.3, {Scale = 1})
+        task.wait(0.31)
+        clip:Destroy()
+        groupScale:Destroy()
+        return result == "accepted"
+    end
+
     function splash:finish(success, total)
-        if success then
+        if success == nil then
+            subtitle.Text = "Unloading"
+            status.Text = "Startup cancelled"
+        elseif success then
             self:update("Ready", "Interface loaded", total, total)
             task.wait(0.32)
         else
@@ -194,7 +390,7 @@ end
 
 local Window
 local splash = createSplash()
-local total = #libraryList * 3 + 5 -- Window, navigation, controls, appearance and shortcuts.
+local total = 3 + 1 + #libraryList * 3 + 5 -- Data, authorization, libraries and window setup.
 local started = 0
 local currentStage = "Preparing startup"
 
@@ -206,7 +402,20 @@ local function stage(section, detail)
     task.wait(0.13)
 end
 
+local function authorize()
+    local data = loadLibrary(accessModule, stage)
+    local ban = activeBan(data)
+    if not ban then
+        assert(type(data.AvailableKeys) == "table" and #data.AvailableKeys > 0, "Missing AvailableKeys in AREUM-DATA")
+    end
+    stage("Access", ban and "Access restricted" or "Waiting for your key")
+    return splash:requestKey(data, ban)
+end
+
 local function start()
+    if not authorize() then
+        return nil
+    end
     local libraries = {}
     for _, entry in ipairs(libraryList) do
         libraries[entry.name] = loadLibrary(entry, stage)
@@ -765,6 +974,11 @@ if not success then
     end
     splash:finish(false, total)
     error(result, 0)
+end
+
+if result == nil then
+    splash:finish(nil, total)
+    return
 end
 
 splash:finish(true, total)

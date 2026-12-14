@@ -4,7 +4,7 @@
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "409",
+    Version = "410",
     Themes = {},
     Icons = {},
 }
@@ -719,7 +719,7 @@ function AreumUI:CreateWindow(config)
         ResetOnSpawn = false,
         DisplayOrder = config.DisplayOrder or 9999999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        IgnoreGuiInset = false
+        IgnoreGuiInset = true
     })
     gui:SetAttribute("AreumUI", true)
     window.ScreenGui = gui
