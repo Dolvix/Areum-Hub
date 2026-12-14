@@ -16,7 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local fromOffset, fromScale, udim2 = UDim2.fromOffset, UDim2.fromScale, UDim2.new
 local rgb, hex = Color3.fromRGB, Color3.fromHex
-local white, muted = hex("FAFAFF"), hex("C8C7D8")
+local white = hex("FAFAFF")
 local center = Vector2.new(0.5, 0.5)
 
 -- Theme palettes and background assets
@@ -30,11 +30,14 @@ local function theme(name, image, top, bottom, side, row, edge, accent)
         Sidebar = hex(side),
         Row = hex(row),
         Stroke = hex(edge),
-        Accent = hex(accent),
-        TextMuted = muted
+        Accent = hex(accent)
     }
     themeData.Hover = themeData.Row:Lerp(themeData.Accent, 0.16)
     themeData.Light = themeData.Accent:Lerp(white, 0.38)
+    -- Tint the text while keeping enough contrast against dark panels.
+    themeData.Text = themeData.Accent:Lerp(white, 0.68)
+    themeData.TextMuted = themeData.Text:Lerp(themeData.Sidebar, 0.20)
+    themeData.Placeholder = themeData.Light:Lerp(themeData.Sidebar, 0.18)
     themeData.BackgroundImage = themeData.Image
     themeData.BackgroundGradient = {themeData.Background, themeData.Gradient}
     AreumUI.Themes[name] = themeData
@@ -88,13 +91,15 @@ local function rounded(object, radius)
     return object
 end
 
-local function label(parent, text, pos, size)
-    return create("TextLabel", parent, {
+function Window:_label(parent, text, pos, size, role)
+    local label = create("TextLabel", parent, {
         Text = tostring(text),
         Position = pos,
         Size = size,
         TextXAlignment = Enum.TextXAlignment.Left
     })
+    self:_bindColor(label, "TextColor3", role or "Text")
+    return label
 end
 
 local function list(parent, gap)
@@ -579,6 +584,7 @@ function Window:CreateMobileButton(options)
     }))
     button.UICorner.CornerRadius = UDim.new(0, options.Radius or 13)
     self:_bindColor(button.UIStroke, "Color", "Accent")
+    self:_bindColor(button, "TextColor3", "Text")
     button.UIStroke.Transparency = 0.05
     local moved = options.Draggable ~= false and self:_enableDragging(button, button)
     if options.Icon and options.Icon ~= "" then
@@ -783,7 +789,7 @@ function AreumUI:CreateWindow(config)
         Size = fromOffset(4, 24),
         BackgroundTransparency = 0
     }), 3), "BackgroundColor3", "Accent")
-    window.TitleLabel = label(handle, "", fromOffset(29, 0), udim2(1, -32, 1, 0))
+    window.TitleLabel = window:_label(handle, "", fromOffset(29, 0), udim2(1, -32, 1, 0), "Light")
     window.TitleLabel.Font = Enum.Font.GothamBold
     window:SetTitle(config.Title or "Areum Hub")
 
@@ -913,9 +919,10 @@ function Window:CreateTab(name, preset)
         Page = page,
         Button = button,
         Indicator = mark,
-        Label = label(button, name, fromOffset(0, 0), fromScale(1, 1))
+        Label = self:_label(button, name, fromOffset(0, 0), fromScale(1, 1), function(themeData)
+            return self.ActiveTab == name and themeData.Text or themeData.TextMuted
+        end)
     }, Tab)
-    tab.Label.TextColor3 = muted
     tab:SetIcon(preset)
     self.Tabs[name], self.Pages[name], self.TabButtons[name] = tab, page, button
     button.Activated:Connect(function()
@@ -963,7 +970,7 @@ function Window:SelectTab(name)
     local function style(tab, on)
         tab.Page.Visible = on
         self:_tween(tab.Button, "BackgroundTransparency", on and 0.74 or 1)
-        self:_tween(tab.Label, "TextColor3", on and white or muted)
+        self:_tween(tab.Label, "TextColor3", on and self.ThemeData.Text or self.ThemeData.TextMuted)
         self:_tween(tab.Indicator, "Size", fromOffset(3, on and 24 or 0))
     end
     if self.ActiveTab then
@@ -985,9 +992,8 @@ function Tab:_row(height, interactive)
 end
 
 function Tab:CreateSection(title)
-    local text = label(self.Page, title or "Section", fromOffset(0, 0), udim2(1, -6, 0, 30))
+    local text = self.Window:_label(self.Page, title or "Section", fromOffset(0, 0), udim2(1, -6, 0, 30), "Light")
     text.Font = Enum.Font.GothamBold
-    self.Window:_bindColor(text, "TextColor3", "Light")
     return text
 end
 
@@ -997,10 +1003,10 @@ function Tab:CreateInfoBox(options)
     row.AutomaticSize = Enum.AutomaticSize.Y
     pad(row, 15, 12)
     list(row, 6)
-    local heading = label(row, options.Name or "Info", fromOffset(0, 0), udim2(1, 0, 0, 20))
+    local heading = self.Window:_label(row, options.Name or "Info", fromOffset(0, 0), udim2(1, 0, 0, 20))
     heading.Font = Enum.Font.GothamBold
-    local body = label(row, options.Text or "", fromOffset(0, 0), udim2(1, 0, 0, 0))
-    body.LayoutOrder, body.TextColor3, body.TextSize = 1, muted, 13
+    local body = self.Window:_label(row, options.Text or "", fromOffset(0, 0), udim2(1, 0, 0, 0), "TextMuted")
+    body.LayoutOrder, body.TextSize = 1, 13
     body.TextTruncate = Enum.TextTruncate.None
     body.TextWrapped = true
     body.AutomaticSize = Enum.AutomaticSize.Y
@@ -1013,7 +1019,7 @@ end
 function Tab:CreateButton(options)
     options = options or {}
     local button = self:_row(48, true)
-    label(button, options.Name or "Button", fromOffset(15, 0), udim2(1, -55, 1, 0))
+    self.Window:_label(button, options.Name or "Button", fromOffset(15, 0), udim2(1, -55, 1, 0))
     local arrow = icon(button, "Expand", 16, white)
     arrow.Rotation = -90
     arrow.Position = udim2(1, -23, 0.5, 0)
@@ -1063,7 +1069,7 @@ end
 function Tab:CreateToggle(options)
     options = options or {}
     local window, button, state = self.Window, self:_row(50, true), options.Default == true
-    label(button, options.Name or "Toggle", fromOffset(15, 0), udim2(1, -90, 1, 0))
+    window:_label(button, options.Name or "Toggle", fromOffset(15, 0), udim2(1, -90, 1, 0))
     local track = rounded(create("Frame", button, {
         Position = udim2(1, -60, 0.5, -12),
         Size = fromOffset(45, 24),
@@ -1118,13 +1124,12 @@ end
 function Tab:CreateTextBox(options)
     options = options or {}
     local window, row = self.Window, self:_row(58)
-    label(row, options.Name or "Text", fromOffset(15, 0), udim2(0.43, -18, 1, 0))
+    window:_label(row, options.Name or "Text", fromOffset(15, 0), udim2(0.43, -18, 1, 0))
     local box = rounded(create("TextBox", row, {
         Size = udim2(0.56, -12, 0, 36),
         Position = udim2(0.44, 0, 0.5, -18),
         BackgroundTransparency = 0,
         PlaceholderText = options.Placeholder or "Enter text...",
-        PlaceholderColor3 = muted,
         Text = tostring(options.Default or ""),
         ClearTextOnFocus = false,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -1132,6 +1137,8 @@ function Tab:CreateTextBox(options)
     }))
     pad(box, 9, 0)
     window:_bindColor(box, "BackgroundColor3", "Sidebar")
+    window:_bindColor(box, "TextColor3", "Light")
+    window:_bindColor(box, "PlaceholderColor3", "Placeholder")
     local edge = create("UIStroke", box, {
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     })
@@ -1163,10 +1170,9 @@ function Tab:CreateSlider(options)
     if step <= 0 then
         step = 1
     end
-    label(row, options.Name or "Slider", fromOffset(15, 0), udim2(0.7, -15, 0, 38))
-    local valueLabel = label(row, "", fromScale(0.7, 0), udim2(0.3, -15, 0, 38))
+    window:_label(row, options.Name or "Slider", fromOffset(15, 0), udim2(0.7, -15, 0, 38))
+    local valueLabel = window:_label(row, "", fromScale(0.7, 0), udim2(0.3, -15, 0, 38), "Light")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-    window:_bindColor(valueLabel, "TextColor3", "Light")
     local hit = create("TextButton", row, {
         Position = fromOffset(18, 34),
         Size = udim2(1, -36, 0, 40)
@@ -1257,10 +1263,9 @@ function Tab:CreateDropdown(options)
     local head = create("TextButton", row, {
         Size = udim2(1, 0, 0, 54)
     })
-    label(head, options.Name or "Dropdown", fromOffset(15, 0), udim2(0.48, -16, 1, 0))
-    local badge = label(head, "", fromScale(0.48, 0), udim2(0.52, -42, 1, 0))
+    window:_label(head, options.Name or "Dropdown", fromOffset(15, 0), udim2(0.48, -16, 1, 0))
+    local badge = window:_label(head, "", fromScale(0.48, 0), udim2(0.52, -42, 1, 0), "Light")
     badge.TextXAlignment = Enum.TextXAlignment.Right
-    window:_bindColor(badge, "TextColor3", "Light")
     local arrow = icon(head, "Expand", 15, white)
     arrow.Position = udim2(1, -22, 0.5, 0)
     local panel = scroll(window, row)
@@ -1320,6 +1325,7 @@ function Tab:CreateDropdown(options)
                 buttons[value] = button
                 pad(button, 12, 0)
                 window:_bindColor(button, "BackgroundColor3", "Accent")
+                window:_bindColor(button, "TextColor3", "Text")
                 button.Activated:Connect(function()
                     control:SetOpen(false)
                     control:Set(value)

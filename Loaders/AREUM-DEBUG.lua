@@ -2,7 +2,7 @@
 -- Publish Libraries/AREUM-GUI-LIBRARY-V403.lua before using this loader.
 -- Run AREUM-STANDALONE.lua instead to use the embedded copy.
 
-local LibraryURL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY-V403.lua"
+local LibraryURL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua"
 
 local function fail(message)
     error("[AreumUI] " .. message .. "\nSource: " .. LibraryURL, 0)
