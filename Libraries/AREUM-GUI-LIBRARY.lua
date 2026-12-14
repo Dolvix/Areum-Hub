@@ -1,10 +1,10 @@
--- Areum UI 409 | Client-side Luau
+-- Areum UI 410 | Client-side Luau
 -- This module exports AreumUI. Load the module before creating a window.
 -- Window methods manage navigation and visibility. Tab methods create controls.
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "410",
+    Version = "411",
     Themes = {},
     Icons = {},
 }
@@ -263,7 +263,7 @@ local iconIds = {
     Bolt = "78448098168568",
     Check = "77216915657818",
     Clock = "96714408085433",
-    Close = "76491990024731",
+    Close = "82404346839314",
     Code = "140013014943385",
     Collapse = "103494810784091",
     Diamond = "131786670465710",

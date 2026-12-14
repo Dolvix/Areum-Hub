@@ -4,7 +4,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "410"
+        version = "411"
     }
 }
 
@@ -101,7 +101,8 @@ local function activeBan(data)
         assert(type(record) == "table" and tonumber(record.User), "Invalid BannedIds record")
         if tonumber(record.User) == player.UserId then
             local expiry = record.UnbanDate
-            if expiry == nil or tonumber(expiry) == 0 then
+            -- -1 is permanent. Keep legacy nil and zero entries compatible.
+            if expiry == nil or tonumber(expiry) == 0 or tonumber(expiry) == -1 then
                 return {Reason = record.Reason}
             end
             expiry = assert(tonumber(expiry), "Invalid UnbanDate in AREUM-DATA")
@@ -182,21 +183,22 @@ local function createSplash()
         })
     end
 
-    -- Use the supplied Diamond before the library has finished downloading.
+    -- Stagger the start once so all three bars keep the same rhythm.
     local mark = panel(card, px(24, 23), px(42, 42), "2B203D", 13)
-    local diamond = make("ImageLabel", mark, {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = px(23, 23),
-        BackgroundTransparency = 1,
-        Image = "rbxassetid://131786670465710",
-        ImageColor3 = Color3.fromHex("D7BEFF"),
-        ScaleType = Enum.ScaleType.Fit
-    })
-    local pulse = TweenService:Create(diamond,
-        TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-        {Size = px(27, 27), ImageTransparency = 0.22})
-    pulse:Play()
+    local pulses = {}
+    local pulseInfo = TweenInfo.new(0.54, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+    for index = 1, 3 do
+        local bar = panel(mark, dim(0, 13 + (index - 1) * 8, 0.5, 0), px(3, 8), "DAC6FF", 4)
+        bar.AnchorPoint = Vector2.new(0.5, 0.5)
+        bar.BackgroundTransparency = 0.35
+        local pulse = TweenService:Create(bar, pulseInfo, {
+            Size = px(3, 25), BackgroundTransparency = 0
+        })
+        pulses[index] = pulse
+        task.delay((index - 1) * 0.18, function()
+            if pulses[index] and bar.Parent then pulse:Play() end
+        end)
+    end
     text("Areum Hub", 80, 20, 98, 20, "FAF8FF")
     local subtitle = text("Starting up", 80, 43, 98, 12, "C0B2DB")
     local status = text("Preparing libraries", 24, 84, 105, 13, "E8E3F7")
@@ -220,7 +222,7 @@ local function createSplash()
     -- clipping frame, so the loading card remains readable during the reveal.
     function splash:requestKey(data, ban)
         local blocked = ban ~= nil
-        local height = blocked and 234 or 190
+        local height = blocked and 280 or 190
         local extra = height + 10
         local groupScale = make("UIScale", stack, {Scale = 1})
         local function fit()
@@ -270,8 +272,8 @@ local function createSplash()
                 Name = title, Text = title, Font = Enum.Font.GothamMedium, TextSize = 14,
                 Position = primary and dim(0.5, 5, 1, -62) or dim(0, 20, 1, -62),
                 Size = blocked and dim(1, -40, 0, 42) or dim(0.5, -25, 0, 42),
-                BackgroundColor3 = Color3.fromHex(primary and "BDA5FF" or "292733"),
-                TextColor3 = Color3.fromHex(primary and "171322" or "F0EDF9"),
+                BackgroundColor3 = Color3.fromHex(primary and "BDA5FF" or "B32940"),
+                TextColor3 = Color3.fromHex(primary and "171322" or "FFFFFF"),
                 BorderSizePixel = 0
             })
             make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
@@ -298,8 +300,11 @@ local function createSplash()
                 ScrollingDirection = Enum.ScrollingDirection.Y,
                 CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
             })
-            local reason = tostring(ban.Reason or "No reason provided")
-            local notice = "User is banned from using this loader. Reason: " .. reason
+            local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
+            if reason == "" then
+                reason = "No reason given."
+            end
+            local notice = "User is banned from using this loader.\nReason: " .. reason
             if ban.UnbanDate then
                 notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
             else
@@ -309,7 +314,7 @@ local function createSplash()
                 Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
                 Text = notice, TextWrapped = true, TextColor3 = errorColor,
                 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-                Font = Enum.Font.Gotham, TextSize = 13, BackgroundTransparency = 1
+                Font = Enum.Font.GothamMedium, TextSize = 16, BackgroundTransparency = 1
             })
         else
             local enter = action("Enter", true)
@@ -377,8 +382,11 @@ local function createSplash()
             status.TextColor3 = Color3.fromHex("FFADBB")
             task.wait(2)
         end
-        pulse:Cancel()
-        pulse:Destroy()
+        for _, pulse in ipairs(pulses) do
+            pulse:Cancel()
+            pulse:Destroy()
+        end
+        table.clear(pulses)
         animate(shade, 0.28, {BackgroundTransparency = 1})
         animate(card, 0.26, {GroupTransparency = 1, Position = dim(0.5, 0, 0.5, -8)})
         task.wait(0.29)
@@ -408,7 +416,7 @@ local function authorize()
     if not ban then
         assert(type(data.AvailableKeys) == "table" and #data.AvailableKeys > 0, "Missing AvailableKeys in AREUM-DATA")
     end
-    stage("Access", ban and "Access restricted" or "Waiting for your key")
+    stage("Access", ban and "Access restricted" or "Reedem your key below")
     return splash:requestKey(data, ban)
 end
 
