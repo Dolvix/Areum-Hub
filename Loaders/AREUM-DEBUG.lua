@@ -117,7 +117,6 @@ local Home = Window:CreateTab("Home", "Home")
 local General = Window:CreateTab("General", "Grid")
 local Components = Window:CreateTab("Components", "Code")
 local Appearance = Window:CreateTab("Appearance", "Sun")
-local Themes = Window:CreateTab("Themes", "Diamond")
 local Settings = Window:CreateTab("Settings", "Settings")
 
 --============================================================
@@ -139,7 +138,7 @@ local Status = Home:CreateInfoBox({
 
     Text = "Version: " .. AreumUI.Version
         .. "\nDeveloper: Areum"
-        .. "\nTheme: Violet"
+        .. "\nTheme: " .. Window:GetTheme()
         .. "\nStatus: Loaded"
 })
 
@@ -404,73 +403,83 @@ Components:CreateSystemButton({
 -- APPEARANCE
 --============================================================
 
-Appearance:CreateSection("Customization")
+Appearance:CreateSection("Theme")
 
-Appearance:CreateTextBox({
-    Name = "Window Title",
+local backgroundInput
 
-    Default = "Areum Hub",
-    Placeholder = "Enter title...",
+Appearance:CreateDropdown({
+    Name = "Theme",
+    Items = Window:GetThemes(),
+    Default = Window:GetTheme(),
 
-    Callback = function(Text)
-        if Text ~= "" then
-            Window:SetTitle(Text)
+    Callback = function(name)
+        local hadOverride = Window.CustomBackground ~= ""
+        if not Window:SetTheme(name) then
+            return
         end
+
+        -- The base library preserves custom artwork. This demo switches the full preset.
+        if hadOverride then
+            Window:ResetBackground()
+        end
+        backgroundInput.Text = ""
+
+        Status.Text = "Version: " .. AreumUI.Version
+            .. "\nDeveloper: Areum\nTheme: " .. name .. "\nStatus: Loaded"
     end
 })
 
-local backgroundChoice
-local Background = Appearance:CreateTextBox({
-    Name = "Background ID",
+Appearance:CreateToggle({
+    Name = "Snowfall on Xmas",
+    Default = Window.SnowEnabled,
+    Callback = function(enabled)
+        Window:SetSnowEnabled(enabled)
+    end
+})
 
+Appearance:CreateSection("Background")
+
+backgroundInput = Appearance:CreateTextBox({
+    Name = "Custom image",
     Placeholder = "Enter asset ID...",
-
-    Callback = function(Text)
-        Window:UpdateBackground(Text)
-        backgroundChoice:Set(Window.CustomBackground == "" and "Follow theme" or "Custom", true)
+    Callback = function(text)
+        Window:UpdateBackground(text)
     end
 })
 
-local Transparency = Appearance:CreateSlider({
-    Name = "Background Transparency",
-
+local transparency = Appearance:CreateSlider({
+    Name = "Background transparency",
     Min = 0,
     Max = 100,
-    Default = 65,
-
+    Default = math.round(Window.BackgroundTransparency * 100),
     Step = 1,
     Suffix = "%",
-
-    Callback = function(Value)
-        Window:SetBackgroundTransparency(Value / 100)
+    Callback = function(value)
+        Window:SetBackgroundTransparency(value / 100)
     end
 })
 
 Appearance:CreateButton({
-    Name = "Reset Background",
-
+    Name = "Restore theme background",
     Callback = function()
-        Background.Text = ""
-
-        Window:UpdateBackground("")
-        backgroundChoice:Set("Follow theme", true)
-        Transparency:Set(65)
+        backgroundInput.Text = ""
+        Window:ResetBackground()
+        transparency:Set(65)
     end
 })
 
-Appearance:CreateSection("Animations")
+Appearance:CreateSection("Window and navigation")
 
-Appearance:CreateToggle({
-    Name = "Smooth Animations",
-
-    Default = true,
-
-    Callback = function(Value)
-        Window:SetAnimations(Value)
+Appearance:CreateTextBox({
+    Name = "Window title",
+    Default = Window.TitleText,
+    Placeholder = "Enter title...",
+    Callback = function(text)
+        if text ~= "" then
+            Window:SetTitle(text)
+        end
     end
 })
-
-Appearance:CreateSection("Navigation icons")
 
 local icons = {}
 for name in pairs(AreumUI.Icons) do
@@ -487,74 +496,16 @@ Appearance:CreateDropdown({
     end
 })
 
--- THEME AND BACKGROUND PRESETS
-
-Themes:CreateSection("Theme")
-local names = Window:GetThemes()
-local presets = table.clone(names)
-table.insert(presets, 1, "Follow theme")
-table.insert(presets, "Custom")
-
-backgroundChoice = Themes:CreateDropdown({
-    Name = "Artwork",
-    Items = presets,
-    Default = "Follow theme",
-    Callback = function(value)
-        if value == "Custom" then
-            Window:SelectTab("Appearance")
-            Background:CaptureFocus()
-            return
-        end
-        Background.Text = ""
-        if value == "Follow theme" then
-            Window:ResetBackground()
-        else
-            Window:SetBackgroundPreset(value)
-        end
+Appearance:CreateToggle({
+    Name = "Smooth animations",
+    Default = Window.Animations,
+    Callback = function(enabled)
+        Window:SetAnimations(enabled)
     end
 })
-
-local function applyTheme(name)
-    Window:SetTheme(name)
-    Status.Text = "Version: " .. AreumUI.Version
-        .. "\nDeveloper: Areum\nTheme: " .. name .. "\nStatus: Loaded"
-end
-
-local selector = Themes:CreateDropdown({
-    Name = "Interface",
-    Items = names,
-    Default = Window:GetTheme(),
-    Callback = applyTheme
-})
-
-Themes:CreateToggle({
-    Name = "Snowfall on Xmas",
-    Default = true,
-    Callback = function(value)
-        Window:SetSnowEnabled(value)
-    end
-})
-
-Themes:CreateSection("Color presets")
-for _, name in ipairs(names) do
-    Themes:CreateSystemButton({
-        Name = name,
-        Color = AreumUI.Themes[name].Accent,
-        Callback = function()
-            selector:Set(name, true)
-            applyTheme(name)
-        end
-    })
-end
-
---============================================================
--- SETTINGS
---============================================================
-
-Settings:CreateSection("Interface")
 
 local floating
-floating = Settings:CreateToggle({
+floating = Appearance:CreateToggle({
     Name = "Floating Button",
 
     Default = Window.MobileButton ~= nil,
@@ -583,6 +534,12 @@ floating = Settings:CreateToggle({
         end
     end
 })
+
+--============================================================
+-- SETTINGS
+--============================================================
+
+Settings:CreateSection("Keyboard")
 
 Settings:CreateDropdown({
     Name = "Toggle Key",
