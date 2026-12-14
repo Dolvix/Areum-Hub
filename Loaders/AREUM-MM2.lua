@@ -1,3 +1,11 @@
+-- Areum Hub | MM2 UI test loader
+-- Runtime: _G.AreumMM2.Parameters, .Actions, .SelectedUserId, .Tick and .Running
+-- Only the interface is implemented. No gameplay action runs in this file.
+
+-- Stop before creating UI, accessing storage or requesting any remote modules.
+if game.PlaceId ~= 142823291 then
+    return
+end
 
 -- Add further dependencies in initialization order. Each must return a table.
 local libraryList = {
@@ -83,7 +91,7 @@ end
 local Storage = {
     Root = "Areum-Hub",
     KeyFile = "premium-key.json",
-    PreferencesFile = "preferences.json",
+    PreferencesFile = "mm2.preferences.json",
     AutoSaveDelay = 1, -- Seconds after the last edit.
     DefaultName = "MM2_Config",
 }
@@ -91,7 +99,7 @@ local Storage = {
 local json = game:GetService("HttpService")
 local account = tostring(game:GetService("Players").LocalPlayer.UserId)
 local accountPrefix = Storage.Root .. "/" .. account .. "."
-local profilePrefix = account .. ".config."
+local profilePrefix = account .. ".mm2.config."
 local preferencesPath = accountPrefix .. Storage.PreferencesFile
 local keyPath = accountPrefix .. Storage.KeyFile
 local canStore = type(isfile) == "function" and type(readfile) == "function"
@@ -186,35 +194,11 @@ local function fileName(path)
     return path:gsub("\\", "/"):match("([^/]+)$") or ""
 end
 
--- Import the old account directory once. Keep originals as backups and never
--- resurrect deleted profiles or forgotten keys on subsequent launches.
+-- The Premium key is shared, but MM2 profiles and preferences are independent.
 local function prepareStorage()
-    if type(isfolder) ~= "function" or type(makefolder) ~= "function" then return end
-    ensureFolder()
-    if not canManage then return end
-
-    local marker = accountPrefix .. "imported.json"
-    local oldRoot = "AreumHub/" .. account
-    if isfile(marker) or not isfolder(oldRoot) then return end
-
-    local function importFile(source, target)
-        if not isfile(source) or isfile(target) then return end
-        local ok, value = pcall(readJson, source)
-        if ok then writeJson(target, value) end
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+        ensureFolder()
     end
-
-    local oldConfigs = oldRoot .. "/Configs"
-    if isfolder(oldConfigs) then
-        for _, path in ipairs(listfiles(oldConfigs)) do
-            local name = fileName(path):match("^(.+)%.json$")
-            if name and cleanName(name) == name then
-                importFile(oldConfigs .. "/" .. name .. ".json", configPath(name))
-            end
-        end
-    end
-    importFile(oldRoot .. "/preferences.json", preferencesPath)
-    importFile(oldRoot .. "/premium-key.json", keyPath)
-    writeJson(marker, {schema = 1})
 end
 
 local function listConfigs()
@@ -765,6 +749,140 @@ end
 -- Main window and plan display
 -- ------------------------------------------------------------------------
 
+-- MM2 session ---------------------------------------------------------------
+-- Read current settings through _G.AreumMM2.Parameters.<id>.
+-- One-shot clicks live in Actions for one tick and are never saved or replayed.
+local Players = game:GetService("Players")
+local TICK_SECONDS = 0.1
+local settings = {}
+local entries = {}
+local parameters = {auto_save = false, auto_load = "Off"}
+local actions = {}
+local runtime = {
+    Parameters = parameters,
+    Actions = actions,
+    Running = false,
+    Tick = 0,
+    SelectedUserId = nil,
+}
+
+local stopped = false
+local loopThread
+local cancelAutoSave
+local playerIds = {}
+local playerLabels = {}
+
+local function stopSession()
+    if stopped then return end
+    stopped = true
+    runtime.Running = false
+    if loopThread and loopThread ~= coroutine.running() and coroutine.status(loopThread) == "suspended" then
+        task.cancel(loopThread)
+    end
+    loopThread = nil
+    if cancelAutoSave then cancelAutoSave() end
+    cancelAutoSave = nil
+
+    -- An older session must never erase the globals of its replacement.
+    if _G.AreumMM2 == runtime then _G.AreumMM2 = nil end
+    table.clear(parameters)
+    table.clear(actions)
+    table.clear(playerIds)
+    table.clear(playerLabels)
+    table.clear(entries)
+    table.clear(settings)
+    runtime.SelectedUserId = nil
+    runtime.Plan = nil
+    runtime.Tick = 0
+    runtime.Unload = nil
+    runtime.Set = nil
+    initializeProfiles, flushBeforeExit = nil, nil
+end
+
+local function attachSession(window)
+    runtime.Plan = activePlan
+    _G.AreumMM2 = runtime
+
+    -- The library routes both explicit unload and ScreenGui destruction here.
+    local destroy = window.Destroy
+    function window:Destroy(fromGui)
+        stopSession()
+        destroy(self, fromGui)
+    end
+
+    window.Unload = window.Destroy
+    runtime.Unload = function()
+        if stopped then return end
+        if flushBeforeExit and not flushBeforeExit() then return end
+        window:Destroy()
+    end
+end
+
+-- Main loop ----------------------------------------------------------------
+local function mainLoop(values, clicks, elapsed)
+    -- Intentionally UI-only. No character, movement, combat or game changes.
+    -- The current tick's inputs are available here for future test code.
+end
+
+local function startMainLoop()
+    if stopped or loopThread then return end
+    runtime.Running = true
+    loopThread = task.spawn(function()
+        while runtime.Running do
+            local elapsed = task.wait(TICK_SECONDS)
+            if stopped or Window.Destroyed then break end
+            if not Window.ScreenGui.Parent or _G.AreumMM2 ~= runtime then
+                Window:Destroy()
+                break
+            end
+            runtime.Tick += 1
+            mainLoop(parameters, actions, elapsed)
+            for id in pairs(actions) do actions[id] = false end
+        end
+    end)
+end
+
+-- Stable IDs keep a renamed control locked even if its star is removed.
+-- New starred controls also default to Premium.
+local premiumIds = {
+    autofarm_mode_premium = true,
+    fling_murder_on_finish = true,
+    shoot_murder_on_finish = true,
+    kill_all_on_finish = true,
+    auto_collect_gun = true,
+}
+
+local function premiumLocked(id, title)
+    return activePlan ~= "Premium"
+        and (premiumIds[id] == true or title:find("⭐", 1, true) ~= nil)
+end
+
+local function notifyPremium(title)
+    if stopped or Window.Destroyed then return end
+    local feature = title:gsub("⭐", ""):match("^%s*(.-)%s*$")
+    Window:Notify({
+        Title = "Premium required",
+        Description = feature .. " is locked on the Free plan.",
+        Icon = "Star",
+        Duration = 4,
+    })
+end
+
+local function actionButton(tab, id, title)
+    actions[id] = false
+    tab:CreateButton({
+        Name = title,
+        Callback = function()
+            if stopped then return end
+            if premiumLocked(id, title) then
+                notifyPremium(title)
+                return
+            end
+            actions[id] = true
+        end,
+    })
+end
+
 local function createWindow(AreumUI)
     Window = AreumUI:CreateWindow({
         Parent = playerGui,
@@ -796,6 +914,7 @@ local function createWindow(AreumUI)
         }
     })
 
+    attachSession(Window)
     Window.ScreenGui.Enabled = false
     Window.Plan = activePlan
 
@@ -858,16 +977,94 @@ local function confirmStorage(title, description, onConfirm, action)
     })
 end
 
--- Persistent controls, in creation order. Stable IDs survive renamed UI labels.
--- The loader restores settings silently, then runs their callbacks in order.
--- This applies the theme before custom artwork and never serializes login data.
-local settings = {}
-local MapTpOptions = {"Workspace", "House 2", "Research Facility", "Hospital 3", "Bank 2"}
+-- Control registration ------------------------------------------------------
+-- IDs are shared between the globals, JSON files and control callbacks.
+local function syncEntry(entry)
+    if stopped or entry.locked then return end
+    local value
+    if entry.kind == "TextBox" then
+        value = entry.control.Text
+    else
+        value = entry.control:Get()
+    end
+    parameters[entry.id] = value
+    if entry.id == "selected_player" then
+        runtime.SelectedUserId = playerIds[value]
+    end
+end
 
 local function setting(tab, id, kind, options)
+    assert(not entries[id], "Duplicate setting ID: " .. id)
+    local restricted = premiumLocked(id, options.Name)
+    local disabled = options.Name:find("[DISABLED]", 1, true) ~= nil
+    local entry = {
+        id = id,
+        kind = kind,
+        options = options,
+        locked = restricted or disabled,
+    }
+    entries[id] = entry
+    table.insert(settings, entry)
+
+    if entry.locked then
+        -- Locked rows cannot toggle, even while restoring a Premium profile.
+        local inactive = false
+        if kind == "Dropdown" then inactive = "None" end
+        parameters[id] = inactive
+        entry.savedValue = options.Default
+        tab:CreateButton({
+            Name = restricted and ("[Premium] " .. options.Name) or options.Name,
+            Callback = function()
+                if stopped then return end
+                if restricted then
+                    notifyPremium(options.Name)
+                else
+                    Window:Notify({Title = "Unavailable", Description = "This control is disabled.", Icon = "Info"})
+                end
+            end,
+        })
+        return nil
+    end
+
+    local apply = options.Callback
+    options.Callback = function(value)
+        if stopped then return end
+        if apply then apply(value) end
+        syncEntry(entry)
+    end
     local control = tab["Create" .. kind](tab, options)
-    table.insert(settings, {id = id, kind = kind, control = control, options = options})
+    entry.control = control
+    syncEntry(entry)
+    if kind == "TextBox" then
+        Window:_connect(control:GetPropertyChangedSignal("Text"), function()
+            syncEntry(entry)
+        end)
+    end
     return control
+end
+
+-- Use Set for programmatic changes so the UI and saved values stay in sync.
+function runtime.Set(id, value)
+    local entry = entries[id]
+    if stopped or not entry then return false end
+    if entry.locked then
+        if premiumLocked(id, entry.options.Name) then notifyPremium(entry.options.Name) end
+        return false
+    end
+
+    local kind = entry.kind
+    if kind == "TextBox" then
+        if type(value) ~= "string" then return false end
+        entry.control.Text = value
+        entry.options.Callback(value)
+    else
+        if kind == "Dropdown" and not table.find(entry.options.Items, value) then return false end
+        if kind == "Toggle" and type(value) ~= "boolean" then return false end
+        if kind == "Slider" and (type(value) ~= "number" or value ~= value) then return false end
+        entry.control:Set(value)
+    end
+    syncEntry(entry)
+    return true
 end
 
 -- Use full-size dimensions so the opening animation does not distort positions.
@@ -904,7 +1101,9 @@ end
 local function captureConfig()
     local values = {}
     for _, entry in ipairs(settings) do
-        if entry.kind == "TextBox" then
+        if entry.locked then
+            values[entry.id] = entry.savedValue
+        elseif entry.kind == "TextBox" then
             values[entry.id] = entry.control.Text
         else
             values[entry.id] = entry.control:Get()
@@ -914,30 +1113,35 @@ local function captureConfig()
     return {
         schema = 1,
         values = values,
+        selectedUserId = runtime.SelectedUserId,
         window = positionOf(Window.MainFrame),
         launcher = positionOf(Window.MobileButton)
     }
 end
 
-local function choicesFor(entry, value)
-    if entry.id == "exampleChoice" and table.find(updatedItems, value) then
-        return updatedItems
-    end
-    return entry.options.Items
-end
-
 -- Validate the entire record before changing a single control.
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
+    -- Older MM2 builds called the coin slider "intensity".
+    if config.values.farm_coin_amount == nil then
+        config.values.farm_coin_amount = config.values.intensity
+    end
     for _, entry in ipairs(settings) do
         local value = config.values[entry.id]
         local kind = entry.kind
-        if kind == "Toggle" then
+        if entry.id == "selected_player" then
+            assert(type(value) == "string")
+            assert(config.selectedUserId == nil or type(config.selectedUserId) == "number")
+        elseif kind == "Toggle" then
             assert(type(value) == "boolean")
         elseif kind == "Slider" then
+            if entry.id == "farm_coin_amount" and type(value) == "number" then
+                value = math.clamp(value, entry.options.Min, entry.options.Max)
+                config.values[entry.id] = value
+            end
             assert(type(value) == "number" and value >= entry.options.Min and value <= entry.options.Max)
         elseif kind == "Dropdown" then
-            assert(type(value) == "string" and table.find(choicesFor(entry, value), value))
+            assert(type(value) == "string" and table.find(entry.options.Items, value))
         else
             assert(type(value) == "string")
         end
@@ -959,15 +1163,25 @@ local function applyConfig(config)
     Window:SetAnimations(config.values.animations)
     for _, entry in ipairs(settings) do
         local control, value = entry.control, config.values[entry.id]
+        if entry.locked then
+            -- Preserve saved preferences without granting access to locked controls.
+            entry.savedValue = value
+            continue
+        end
+        if entry.id == "selected_player" then
+            if config.selectedUserId then
+                value = playerLabels[config.selectedUserId] or "None"
+            elseif not playerIds[value] then
+                value = "None"
+            end
+        end
         if entry.kind == "TextBox" then
             control.Text = value
         else
-            if entry.id == "exampleChoice" then
-                control:Refresh(choicesFor(entry, value))
-            end
             control:Set(value, true)
+            value = control:Get()
         end
-        if entry.options.Callback then entry.options.Callback(value) end
+        entry.options.Callback(value)
     end
     restorePosition(Window.MainFrame, config.window)
     restorePosition(Window.MobileButton, config.launcher)
@@ -1011,6 +1225,9 @@ local function buildConfigManager(tab)
         local OFF = "Off"
 
         local function updateInfo()
+            if stopped then return end
+            parameters.auto_save = autoSave
+            parameters.auto_load = startup or "Off"
             local mode = autoSave and (active and "On" or "Paused until you load a config") or "Off"
             info.Text = "Active config: " .. (active or "None") .. "\nAuto-save: " .. mode
         end
@@ -1057,6 +1274,8 @@ local function buildConfigManager(tab)
             end
         end
 
+        cancelAutoSave = cancelTimer
+
         local function activate(name)
             cancelTimer()
             active, dirty = name, false
@@ -1081,7 +1300,7 @@ local function buildConfigManager(tab)
 
         -- Debounce slider drags and typing. No frame loop or idle disk writes.
         local function changed()
-            if restoring or not autoSave or not active or Window.Destroyed then return end
+            if stopped or restoring or not autoSave or not active or Window.Destroyed then return end
             dirty = true
             cancelTimer()
             timer = task.delay(Storage.AutoSaveDelay, function()
@@ -1134,6 +1353,7 @@ local function buildConfigManager(tab)
                     startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
                     return configNotice("Could not set the startup config.", true)
                 end
+                updateInfo()
                 return startup and ("Will load " .. startup .. " on startup.") or "Auto-load disabled."
             end)
         end
@@ -1290,6 +1510,7 @@ local function buildConfigManager(tab)
 
         local function observeControls()
             for _, entry in ipairs(settings) do
+                if entry.locked then continue end
                 local control = entry.control
                 if entry.kind == "TextBox" then
                     control:GetPropertyChangedSignal("Text"):Connect(changed)
@@ -1301,7 +1522,10 @@ local function buildConfigManager(tab)
                         control[method] = function(self, ...)
                             local before = self:Get()
                             original(self, ...)
-                            if before ~= self:Get() then changed() end
+                            if before ~= self:Get() then
+                                syncEntry(entry)
+                                changed()
+                            end
                         end
                     end
                     observe("Set")
@@ -1390,8 +1614,8 @@ local function buildHome(Home, AreumUI)
 
     Home:CreateInfoBox({
         Name = "Areum Hub",
-        Text = "Welcome to Areum Hub Community! "
-            .. "Explore tabs and add fun to your gameplay. "
+        Text = "Welcome to Areum Hub. "
+            .. "Use the tabs to configure your MM2 interface test."
     })
 
     local Status = Home:CreateInfoBox({
@@ -1408,71 +1632,51 @@ local function buildHome(Home, AreumUI)
     end
 
     addButton(Home, "View Autofarm Settings", goTo("Autofarm"))
-    addButton(Home, "View Player Settings", goTo("Components"))
+    addButton(Home, "View Player Settings", goTo("General"))
     addButton(Home, "Customize UI Appearance", goTo("Appearance"))
     addPrimaryButton(Home, "Open Settings", goTo("Settings"))
     return Status
 end
 
--------------------------------------------------------------------------------------------------------------------------------------------------------
-
+-- Autofarm controls --------------------------------------------------------
 local function buildAutofarm(Autofarm)
 
     Autofarm:CreateInfoBox({
         Name = "Autofarm Tab",
-        Text = "Welcome to the Autofarm Tab!"
-            .. "Set-up your autofarm configuration and enjoy the benefits of automated farming. "
-            .. "You can also enable AFK Farm Mode for better performance. "
-            .. "Please note that some features may be disabled for non-premium users. "
-            .. "Trades are automaticly declined on AFK Farm Mode."
+        Text = "These controls store test settings only. No gameplay actions are connected."
     })
 
-     local Autofarm_AFK = setting(Autofarm, "afk_mode", "Toggle", {
+    setting(Autofarm, "afk_mode", "Toggle", {
         Name = "AFK-Farm Mode",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
     Autofarm:CreateSection("Autofarm Methods")
 
-    local Auto_farm_process = setting(Autofarm, "autofarm_process", "Toggle", {
+    setting(Autofarm, "autofarm_process", "Toggle", {
         Name = "Autofarm Coins",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
-    local Auto_farm_event_currency_process = setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
-        Name = "Autofarm Event Currency [DISABLED] ",
-        Default = true,
-        Callback = function(Value)
-            
-        end
+    setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
+        Name = "Autofarm Event Currency [DISABLED]",
+        Default = false,
     })
 
     Autofarm:CreateSection("Autofarm Configuration")
 
-    local MaxCoins = 40
-    if game.Players.LocalPlayer:GetAttribute("Elite") == true then
-        MaxCoins = 50
-    end
+    local maxCoins = Players.LocalPlayer:GetAttribute("Elite") == true and 50 or 40
 
-    local FarmCoinAmount = setting(Autofarm, "intensity", "Slider", {
+    setting(Autofarm, "farm_coin_amount", "Slider", {
         Name = "Farm Coin Amount",
         Min = 0,
-        Max = MaxCoins,
+        Max = maxCoins,
         Default = 20,
         Step = 1,
         Suffix = " Coins",
-        Callback = function(Value)
-            
-        end
     })
 
-    local AutofarmMode = setting(Autofarm, "autofarm_mode", "Dropdown", {
+    setting(Autofarm, "autofarm_mode", "Dropdown", {
         Name = "Autofarm Mode",
         Items = {
             "Walk to Coins",
@@ -1480,12 +1684,9 @@ local function buildAutofarm(Autofarm)
         },
 
         Default = "Teleport to Coins",
-        Callback = function(Value)
-            
-        end
     })
 
-    local AutofarmModePremium = setting(Autofarm, "autofarm_mode_premium", "Dropdown", {
+    setting(Autofarm, "autofarm_mode_premium", "Dropdown", {
         Name = "Autofarm Mode Plus ⭐",
         Items = {
             "Tween to Coins",
@@ -1493,198 +1694,151 @@ local function buildAutofarm(Autofarm)
         },
 
         Default = "Hidden Tween to Coins",
-        Callback = function(Value)
-            
-        end
     })
 
     Autofarm:CreateInfoBox({
         Name = "Autofarm Warning",
-        Text = "WARNING: Using high speed rate may result kick!"
-            .. "Using Teleport Speed Rate above 1.7x may result kick"
-            .. "Using Tween Speed above 2x may result kick"
+        Text = "Speed values are saved in your configuration. Changing them does not move your character."
     })
 
-    local TeleportSpeedRate = setting(Autofarm, "teleport_speed_rate", "Slider", {
+    setting(Autofarm, "teleport_speed_rate", "Slider", {
         Name = "Teleport Speed Rate",
         Min = 0.5,
         Max = 2,
         Default = 1,
         Step = 0.1,
         Suffix = "x",
-        Callback = function(Value)
-            
-        end
     })
 
-    local TweenSpeed = setting(Autofarm, "tween_speed", "Slider", {
+    setting(Autofarm, "tween_speed", "Slider", {
         Name = "Tween Speed",
         Min = 0.5,
         Max = 3,
         Default = 1,
         Step = 0.1,
         Suffix = "x",
-        Callback = function(Value)
-            
-        end
     })
 
     Autofarm:CreateSection("XP Farming Configuration")
 
-    local Reset_On_Finish = setting(Autofarm, "reset_on_finish", "Toggle", {
+    setting(Autofarm, "reset_on_finish", "Toggle", {
         Name = "Reset when Finished",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
-    local Fling_Murder_On_Finish = setting(Autofarm, "fling_murder_on_finish", "Toggle", {
+    setting(Autofarm, "fling_murder_on_finish", "Toggle", {
         Name = "Fling Murder when Finished ⭐",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
-    local Shoot_Murder_On_Finish = setting(Autofarm, "shoot_murder_on_finish", "Toggle", {
+    setting(Autofarm, "shoot_murder_on_finish", "Toggle", {
         Name = "Shoot Murder when Finished [SHERIFF-ONLY] ⭐",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
-    local Kill_All_On_Finish = setting(Autofarm, "kill_all_on_finish", "Toggle", {
+    setting(Autofarm, "kill_all_on_finish", "Toggle", {
         Name = "Kill All when Finished [MURDER-ONLY] ⭐",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
-
 end
 
+-- Player picker ------------------------------------------------------------
+-- Names are presentation only. Configs store the numeric UserId separately.
+local function createPlayerPicker(tab)
+    local options = {
+        Name = "Selected Player",
+        Items = {"None"},
+        Default = "None",
+    }
+    local picker = setting(tab, "selected_player", "Dropdown", options)
 
-local function playerList()
-    local list = {}
-
-    for _, player in pairs(game:GetService("Players"):GetChildren()) do
-        if game:GetService("Players").LocalPlayer.Name ~= player.Name then
-            table.insert(list, `{player.DisplayName} | @{player.Name}`)
+    local function refresh(leaving)
+        if stopped then return end
+        local selectedId = runtime.SelectedUserId
+        local names = {}
+        table.clear(playerIds)
+        table.clear(playerLabels)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= Players.LocalPlayer and player ~= leaving then
+                local label = player.DisplayName .. " | @" .. player.Name
+                playerIds[label] = player.UserId
+                playerLabels[player.UserId] = label
+                table.insert(names, label)
+            end
         end
+        table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        table.insert(names, 1, "None")
+        options.Items = names
+        picker:Refresh(names)
+        picker:Set(playerLabels[selectedId] or "None", true)
+        syncEntry(entries.selected_player)
     end
 
-    table.insert(list, "None")
-
-    return list
+    -- PlayerRemoving can fire before GetPlayers stops returning that player.
+    Window:_connect(Players.PlayerAdded, function() refresh(nil) end)
+    Window:_connect(Players.PlayerRemoving, refresh)
+    refresh(nil)
 end
 
+-- General controls ---------------------------------------------------------
 local function buildGeneral(General)
-
     General:CreateSection("Game Methods | Player Specific")
+    createPlayerPicker(General)
 
-    local SelectPlayer = setting(General, "selected_player", "Dropdown", {
-        Name = "Selected Player",
-        Items = playerList(),
+    actionButton(General, "fling_player", "Fling Player")
 
-        Default = "None",
-        Callback = function(Value)
-            
-        end
-    })
+    actionButton(General, "kill_player", "Kill Player [MURDER-ONLY]")
 
-    addButton(General, "Fling Player", function()
-        
-    end)
+    actionButton(General, "shoot_player", "Shoot Player [SHERIFF-ONLY]")
 
-    addButton(General, "Kill Player [MURDER-ONLY]", function()
-        
-    end)
-
-    addButton(General, "Shoot Player [SHERIFF-ONLY]", function()
-        
-    end)
-
-    local Spawnkill_Player = setting(General, "spawnkill_player", "Toggle", {
+    setting(General, "spawnkill_player", "Toggle", {
         Name = "Spawnkill Player",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
     General:CreateSection("Game Methods | All Players")
 
-    addButton(General, "Fling Everyone", function()
-        
-    end)
+    actionButton(General, "fling_everyone", "Fling Everyone")
 
-    addButton(General, "Kill Everyone [MURDER-ONLY]", function()
-        
-    end)
+    actionButton(General, "kill_everyone", "Kill Everyone [MURDER-ONLY]")
 
     General:CreateSection("Game Methods | Roles")
 
-    local Fling_Role_List = setting(General, "fling_role", "Dropdown", {
+    setting(General, "fling_role", "Dropdown", {
         Name = "Fling Role",
         Items = {"None", "Murder", "Sheriff", "Innocents"},
 
         Default = "None",
-        Callback = function(Value)
-            
-        end
     })
 
-    local Kill_Role_List = setting(General, "kill_role", "Dropdown", {
+    setting(General, "kill_role", "Dropdown", {
         Name = "Kill Role",
         Items = {"None", "Sheriff", "Innocents"},
 
         Default = "None",
-        Callback = function(Value)
-            
-        end
     })
 
+    actionButton(General, "fling_role", "Fling Role")
 
-    addButton(General, "Fling Role", function()
-        
-    end)
-
-    addButton(General, "Kill Role", function()
-        
-    end)
+    actionButton(General, "kill_role", "Kill Role")
 
     General:CreateSection("Sheriff | Configuration")
 
-    addButton(General, "Shoot Murder", function()
-        
-    end)
+    actionButton(General, "shoot_murder", "Shoot Murder")
 
-    addButton(General, "Silent Shoot Murder", function()
-        
-    end)
+    actionButton(General, "silent_shoot_murder", "Silent Shoot Murder")
 
-    addButton(General, "Collect Gun", function()
-        
-    end)
+    actionButton(General, "collect_gun", "Collect Gun")
 
-    local Silent_Aim = setting(General, "silent_aim", "Toggle", {
+    setting(General, "silent_aim", "Toggle", {
         Name = "Silent Aim",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
 
-    local Auto_Collect_Gun = setting(General, "auto_collect_gun", "Toggle", {
+    setting(General, "auto_collect_gun", "Toggle", {
         Name = "Auto Collect Gun ⭐",
         Default = false,
-        Callback = function(Value)
-            
-        end
     })
-
 end
 
 -- Keep the Home summary synchronized with changes made on Appearance.
@@ -1823,7 +1977,6 @@ local function buildSettings(Settings)
         end
     })
 
-
     Settings:CreateInfoBox({
         Name = "Interface Controls",
         Text = "Use the selected toggle key or mobile button to reopen a hidden window. "
@@ -1899,6 +2052,7 @@ if initializeProfiles then
     initializeProfiles()
 end
 Window:Open()
+startMainLoop()
 
 -- A single welcome notification also demonstrates the API on startup.
 Window:Notify({
