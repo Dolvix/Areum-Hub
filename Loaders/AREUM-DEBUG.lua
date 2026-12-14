@@ -1,87 +1,70 @@
---[[
-    ==========================================================
-                         AREUM HUB
-                         Version 4.1.0
-    ==========================================================
-]]
+-- Areum UI | GitHub example
+-- Publish Libraries/AREUM-GUI-LIBRARY-V403.lua before using this loader.
+-- Run AREUM-STANDALONE.lua instead to use the embedded copy.
 
---============================================================
--- LOAD LIBRARY
---============================================================
+local LibraryURL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY-V403.lua"
 
-local URL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY-V403.lua"
+local function fail(message)
+    error("[AreumUI] " .. message .. "\nSource: " .. LibraryURL, 0)
+end
 
-local ExpectedVersion = "4.1.0"
+local function loadLibrary()
+    if type(loadstring) ~= "function" then
+        fail("This environment does not support loadstring. Use AREUM-STANDALONE.lua.")
+    end
 
-local function LoadLibrary()
-    print("[AreumUI] Downloading library...")
-
-    local success, source = pcall(function()
-        return game:HttpGet(URL)
+    local downloaded, source = pcall(function()
+        return game:HttpGet(LibraryURL)
     end)
 
+    if not downloaded then
+        fail("Download failed: " .. tostring(source))
+    end
+
+    if type(source) ~= "string" then
+        fail("Expected Lua source, received " .. typeof(source) .. ".")
+    end
+
+    source = source:gsub("^\239\187\191", "")
+    if not source:find("%S") then
+        fail("Empty download. Verify the library file on the main branch.")
+    end
+
+    if source:match("^%s*<") or source:match("^%s*404:") then
+        fail("The URL returned a web page or a missing file. Check the path and repository visibility.")
+    end
+
+    -- Reject the demo loader itself and stale files before running them.
+    if not source:match("function%s+[%w_]+%s*:%s*CreateWindow%s*%(") then
+        fail("This download is not the Areum UI module. Check the Libraries folder on GitHub.")
+    end
+
+    local chunk, syntaxError = loadstring(source, "@AREUM-GUI-LIBRARY-V403.lua")
+    if not chunk then
+        fail("Compilation failed: " .. tostring(syntaxError))
+    end
+
+    local success, library = pcall(chunk)
     if not success then
-        error(
-            "[AreumUI] Download failed: " .. tostring(source),
-            0
-        )
+        fail("Library initialization failed: " .. tostring(library))
     end
 
-    if typeof(source) ~= "string" or source == "" then
-        error("[AreumUI] Empty response.", 0)
+    if type(library) ~= "table" then
+        fail("Module returned " .. typeof(library) .. ". Check the final return statement in the published file.")
     end
 
-    if typeof(loadstring) ~= "function" then
-        error("[AreumUI] loadstring is unavailable.", 0)
+    if type(library.CreateWindow) ~= "function" then
+        fail("The returned table has no CreateWindow method.")
     end
 
-    local compiled, compileError = loadstring(
-        source,
-        "AreumUI"
-    )
-
-    if not compiled then
-        error(
-            "[AreumUI] Compilation failed: "
-                .. tostring(compileError),
-            0
-        )
+    if library.Version ~= "4.1.0" then
+        fail("Expected library version 4.1.0, received " .. tostring(library.Version) .. ".")
     end
-
-    local loaded, library = pcall(compiled)
-
-    if not loaded then
-        error(
-            "[AreumUI] Initialization failed: "
-                .. tostring(library),
-            0
-        )
-    end
-
-    if typeof(library) ~= "table" then
-        error("[AreumUI] Invalid library return value.", 0)
-    end
-
-    if typeof(library.CreateWindow) ~= "function" then
-        error("[AreumUI] CreateWindow is missing.", 0)
-    end
-
-    if library.Version ~= ExpectedVersion then
-        error(
-            "[AreumUI] Outdated library. Expected "
-                .. ExpectedVersion
-                .. ", received "
-                .. tostring(library.Version),
-            0
-        )
-    end
-
-    print("[AreumUI] Library loaded:", library.Version)
 
     return library
 end
 
-local AreumUI = LoadLibrary()
+local AreumUI = loadLibrary()
 
 --============================================================
 -- WINDOW
