@@ -1,10 +1,10 @@
--- Areum UI 410 | Client-side Luau
+-- Areum UI 414 | Client-side Luau
 -- This module exports AreumUI. Load the module before creating a window.
 -- Window methods manage navigation and visibility. Tab methods create controls.
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "413",
+    Version = "414",
     Themes = {},
     Icons = {},
 }
@@ -500,7 +500,7 @@ function Window:_connectInput()
     end)
 
     self:_connect(UserInputService.InputBegan, function(input, used)
-        if self.ScreenGui.Enabled and not used and not UserInputService:GetFocusedTextBox()
+        if not self.ConfirmingUnload and self.ScreenGui.Enabled and not used and not UserInputService:GetFocusedTextBox()
             and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.ToggleKey then
             self:Toggle()
         end
@@ -796,8 +796,10 @@ function AreumUI:CreateWindow(config)
     action("Hide", "Minus", 56, function()
         window:Hide()
     end)
+    -- Let the host confirm user-initiated exits. Destroy stays immediate for cleanup.
+    window.OnUnloadRequest = config.OnUnloadRequest
     action("Unload", "Close", 10, function()
-        window:Destroy()
+        window:RequestUnload()
     end)
     local side = rounded(create("Frame", main, {
         Name = "Navigation",
@@ -1341,6 +1343,19 @@ end
 
 -- Cleanup
 -- ------------------------------------------------------------------------
+
+function Window:RequestUnload()
+    if self.Destroyed or self.ConfirmingUnload then
+        return
+    end
+
+    self:_finishDrag()
+    if self.OnUnloadRequest then
+        self.OnUnloadRequest(self)
+    else
+        self:Destroy()
+    end
+end
 
 function Window:Destroy(fromGui)
     if self.Destroyed then

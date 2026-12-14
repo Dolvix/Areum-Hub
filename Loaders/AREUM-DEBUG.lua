@@ -4,10 +4,11 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "413"
+        version = "414"
     }
 }
 
+-- Stop on mismatched versions so an older UI cannot skip the exit prompt.
 local function loadLibrary(entry, stage)
     local function fail(message)
         error("[AreumUI] " .. entry.name .. ": " .. message .. "\nSource: " .. entry.url, 0)
@@ -96,37 +97,155 @@ local function formatDate(timestamp)
     return string.format("%s %d%s, %d", months[date.month], day, suffix, date.year)
 end
 
--- The splash is self-contained so it can appear before the first download.
+-- Shared UI helpers
+-- ------------------------------------------------------------------------
 local TweenService = game:GetService("TweenService")
+
+local function make(kind, container, props)
+    local object = Instance.new(kind)
+    for key, value in pairs(props) do
+        object[key] = value
+    end
+    object.Parent = container
+    return object
+end
+
+local function animate(object, duration, target)
+    local info = TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(object, info, target)
+    tween:Play()
+    return tween
+end
+
+local function panel(container, position, size, color, radius)
+    local frame = make("Frame", container, {
+        Position = position, Size = size,
+        BorderSizePixel = 0, BackgroundColor3 = Color3.fromHex(color)
+    })
+    make("UICorner", frame, {CornerRadius = UDim.new(0, radius)})
+    return frame
+end
+
+local px, dim = UDim2.fromOffset, UDim2.new
+-- Access buttons and exit confirmation
+-- ------------------------------------------------------------------------
+
+-- Button layout is separate from authentication and session management.
+local function createAction(parent, title, position, size, background, foreground)
+    local button = make("TextButton", parent, {
+        Name = title,
+        Text = title,
+        Position = position,
+        Size = size,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
+        BackgroundColor3 = Color3.fromHex(background),
+        TextColor3 = Color3.fromHex(foreground),
+        BorderSizePixel = 0,
+    })
+    make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
+    return button
+end
+
+local function createAccessButtons(drawer, blocked)
+    local full = dim(1, -40, 0, 42)
+    local half = dim(0.5, -25, 0, 42)
+    local buttons = {}
+
+    buttons.unload = createAction(drawer, "Unload", dim(0, 20, 1, -62),
+        blocked and full or half, "B32940", "FFFFFF")
+
+    -- A restricted session never creates either entry point.
+    if not blocked then
+        buttons.enter = createAction(drawer, "Enter", dim(0.5, 5, 1, -62),
+            half, "BDA5FF", "171322")
+        buttons.free = createAction(drawer, "Use free version", dim(0, 20, 1, -114),
+            full, "302B42", "E5DBFF")
+    end
+    return buttons
+end
+
+-- The modal belongs to the current ScreenGui, so replacing the GUI also removes it.
+-- Only a deliberate press on End session runs the destructive callback.
+local function confirmExit(gui, onConfirm, onCancel, motion)
+    if gui:FindFirstChild("ConfirmExit") then return end
+
+    local overlay = make("TextButton", gui, {
+        Name = "ConfirmExit",
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 200,
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.fromHex("05040A"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Selectable = false,
+        Active = true,
+    })
+
+    local card = panel(overlay, dim(0.5, 0, 0.5, 0), dim(1, -28, 0, 204), "1B1924", 15)
+    card.AnchorPoint = Vector2.new(0.5, 0.5)
+    card.Active = true
+    make("UISizeConstraint", card, {MaxSize = Vector2.new(384, 204)})
+    make("UIStroke", card, {Color = Color3.fromHex("453B56"), Transparency = 0.25})
+
+    local function message(value, top, height, size, color, font)
+        make("TextLabel", card, {
+            Position = px(20, top),
+            Size = dim(1, -40, 0, height),
+            BackgroundTransparency = 1,
+            Text = value,
+            TextSize = size,
+            TextColor3 = Color3.fromHex(color),
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            Font = font,
+        })
+    end
+
+    message("End this session?", 20, 28, 19, "FAF8FF", Enum.Font.GothamBold)
+    message("Areum Hub will close. You will need to run the loader again to start a new session.",
+        57, 78, 14, "CECADB", Enum.Font.Gotham)
+
+    local half = dim(0.5, -25, 0, 44)
+    local cancel = createAction(card, "Cancel", dim(0, 20, 1, -64), half, "353140", "FAF8FF")
+    local confirm = createAction(card, "End session", dim(0.5, 5, 1, -64), half, "B32940", "FFFFFF")
+
+    if motion then
+        local zoom = make("UIScale", card, {Scale = 0.95})
+        animate(zoom, 0.19, {Scale = 1})
+        animate(overlay, 0.16, {BackgroundTransparency = 0.28})
+    else
+        overlay.BackgroundTransparency = 0.28
+    end
+
+    local settled = false
+    local function choose(callback)
+        if settled then return end
+        settled = true
+        overlay:Destroy()
+        callback()
+    end
+    cancel.Activated:Connect(function() choose(onCancel) end)
+    confirm.Activated:Connect(function() choose(onConfirm) end)
+end
+
+local function requestWindowExit(window)
+    window.ConfirmingUnload = true
+    confirmExit(window.ScreenGui, function()
+        window:Destroy()
+    end, function()
+        window.ConfirmingUnload = false
+    end, window.Animations)
+end
+
+-- Loading screen and access drawer
+-- ------------------------------------------------------------------------
+
 local function createSplash()
     local parent = playerGui
 
-    local function make(kind, container, props)
-        local object = Instance.new(kind)
-        for key, value in pairs(props) do
-            object[key] = value
-        end
-        object.Parent = container
-        return object
-    end
-
-    local function animate(object, duration, target)
-        local info = TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-        local tween = TweenService:Create(object, info, target)
-        tween:Play()
-        return tween
-    end
-
-    local function panel(container, position, size, color, radius)
-        local frame = make("Frame", container, {
-            Position = position, Size = size,
-            BorderSizePixel = 0, BackgroundColor3 = Color3.fromHex(color)
-        })
-        make("UICorner", frame, {CornerRadius = UDim.new(0, radius)})
-        return frame
-    end
-
-    local px, dim = UDim2.fromOffset, UDim2.new
     local gui = make("ScreenGui", parent, {
         Name = "AreumStartup", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 10000000,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -245,21 +364,9 @@ local function createSplash()
             animate(border, 0.16, {Color = Color3.fromHex("A48AE2")})
         end)
 
-        local function action(title, primary)
-            local button = make("TextButton", drawer, {
-                Name = title, Text = title, Font = Enum.Font.GothamMedium, TextSize = 14,
-                Position = primary and dim(0.5, 5, 1, -62) or dim(0, 20, 1, -62),
-                Size = blocked and dim(1, -40, 0, 42) or dim(0.5, -25, 0, 42),
-                BackgroundColor3 = Color3.fromHex(primary and "BDA5FF" or "B32940"),
-                TextColor3 = Color3.fromHex(primary and "171322" or "FFFFFF"),
-                BorderSizePixel = 0
-            })
-            make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
-            return button
-        end
-
+        local buttons = createAccessButtons(drawer, blocked)
         local errorColor = Color3.fromHex("FFA6AE")
-        local unload = action("Unload", false)
+        local confirming = false
         local resolved = false
         local decision = Instance.new("BindableEvent")
         local function finish(result)
@@ -269,7 +376,18 @@ local function createSplash()
             input.TextEditable = false
             decision:Fire(result)
         end
-        unload.Activated:Connect(function() finish("cancel") end)
+        -- Pausing the drawer leaves the key and the attempt count untouched.
+        buttons.unload.Activated:Connect(function()
+            if resolved or confirming then return end
+            confirming = true
+            input.TextEditable = false
+            confirmExit(gui, function()
+                finish("cancel")
+            end, function()
+                confirming = false
+                input.TextEditable = not blocked
+            end, true)
+        end)
 
         if blocked then
             local message = make("ScrollingFrame", drawer, {
@@ -299,20 +417,16 @@ local function createSplash()
                 Font = Enum.Font.GothamMedium, TextSize = 16, BackgroundTransparency = 1
             })
         else
-            local enter = action("Enter", true)
-            local free = action("Use Free Version", false)
-            free.Position = dim(0, 20, 1, -114)
-            free.Size = dim(1, -40, 0, 42)
-            free.BackgroundColor3 = Color3.fromHex("302B42")
-            free.TextColor3 = Color3.fromHex("E5DBFF")
+            local enter, free = buttons.enter, buttons.free
             local hint = caption(state.remaining == 1 and "1 attempt remaining"
                 or tostring(state.remaining) .. " attempts remaining", 93)
             hint.TextColor3 = Color3.fromHex("B7B3C5")
             hint.TextSize = 13
             local pending = false
 
+            -- Both plans share the same ban check. A wrong owner ends this session.
             local function submit(useFree)
-                if resolved or pending then return end
+                if resolved or pending or confirming then return end
                 local key = input.Text:match("^%s*(.-)%s*$")
                 if not useFree and key == "" then
                     hint.Text = "Enter a key to continue."
@@ -376,7 +490,7 @@ local function createSplash()
         return result
     end
 
-    function splash:finish(success, total, failure)
+    function splash:finish(success, total)
         if success == nil then
             subtitle.Text = "Unloading"
             status.Text = "Startup cancelled"
@@ -385,7 +499,7 @@ local function createSplash()
             task.wait(0.32)
         else
             subtitle.Text = "Startup stopped"
-            status.Text = failure or "See console for details"
+            status.Text = "See console for details"
             status.TextColor3 = Color3.fromHex("FFADBB")
             task.wait(2)
         end
@@ -402,6 +516,8 @@ local function createSplash()
     return splash
 end
 
+-- Startup progress and plan selection
+-- ------------------------------------------------------------------------
 
 local Window
 local splash = createSplash()
@@ -417,7 +533,7 @@ local function stage(section, detail)
     task.wait(0.13)
 end
 
-local failure
+-- Recheck access after selection and before loading any main UI modules.
 local function authorize()
     authSession = loadAccess(stage)
     local state = authSession:Status()
@@ -445,62 +561,39 @@ local function authorize()
     end
 end
 
-local function start()
-    if not authorize() then
-        return nil
-    end
-    local libraries = {}
-    for _, entry in ipairs(libraryList) do
-        libraries[entry.name] = loadLibrary(entry, stage)
-    end
-    local AreumUI = libraries["Areum UI"]
-    stage("Interface", "Creating window")
-    --============================================================
-    -- WINDOW
-    --============================================================
+-- Main window and plan display
+-- ------------------------------------------------------------------------
 
+local function createWindow(AreumUI)
     Window = AreumUI:CreateWindow({
         Parent = playerGui,
+        OnUnloadRequest = requestWindowExit,
         Name = "AreumHub_Universal",
         ToggleKey = Enum.KeyCode.LeftControl,
-
         Title = "Areum Hub",
         Theme = "Violet",
-
         Size = Vector2.new(720, 470),
 
         Animations = true,
         Draggable = true,
         StartOpen = false,
-
         ReplaceExisting = true,
-
         CustomBackground = "",
         BackgroundTransparency = 0.65,
         SnowEnabled = true,
         SnowCount = 24,
-
         DisplayOrder = 9999999,
-
         MobileButton = {
             Enabled = true,
             MobileOnly = true,
-
             Draggable = true,
-
             Text = "A",
             Icon = "",
-
             Size = 50,
             Radius = 13,
-
             Position = UDim2.new(0, 15, 0.5, 0)
         }
     })
-
-    --============================================================
-    -- TABS
-    --============================================================
 
     Window.ScreenGui.Enabled = false
     Window.Plan = activePlan
@@ -520,32 +613,40 @@ local function start()
     planLabel.Text = activePlan .. " plan"
     planLabel.Parent = title.Parent
     Window:_bindColor(planLabel, "TextColor3", "TextMuted")
+end
 
-    local function libraryInfo()
-        return "Version: " .. AreumUI.Version
-            .. "\nDeveloper: Areum"
-            .. "\nPlan: " .. activePlan
-            .. "\nTheme: " .. Window:GetTheme()
-            .. "\nStatus: Loaded"
-    end
+local function libraryInfo(AreumUI)
+    return "Version: " .. AreumUI.Version
+        .. "\nDeveloper: Areum"
+        .. "\nPlan: " .. activePlan
+        .. "\nTheme: " .. Window:GetTheme()
+        .. "\nStatus: Loaded"
+end
 
-    stage("Interface", "Building navigation")
-    local Home = Window:CreateTab("Home", "Home")
-    local General = Window:CreateTab("General", "Grid")
-    local Components = Window:CreateTab("Components", "Code")
-    local Appearance = Window:CreateTab("Appearance", "Sun")
-    local Settings = Window:CreateTab("Settings", "Settings")
+-- Button factories and tab contents
+-- ------------------------------------------------------------------------
 
-    --============================================================
-    -- HOME
-    --============================================================
+-- Button factories handle appearance. Each tab owns its callbacks.
+local function addButton(tab, title, callback)
+    return tab:CreateButton({
+        Name = title,
+        Callback = callback,
+    })
+end
 
-    stage("Interface", "Preparing controls")
+local function addPrimaryButton(tab, title, callback, color)
+    return tab:CreateSystemButton({
+        Name = title,
+        Callback = callback,
+        Color = color,
+    })
+end
+
+local function buildHome(Home, AreumUI)
     Home:CreateSection("Welcome")
 
     Home:CreateInfoBox({
         Name = "Areum Hub",
-
         Text = "Welcome to Areum UI Library. "
             .. "Explore the available components and customize "
             .. "your interface using the sidebar."
@@ -553,54 +654,30 @@ local function start()
 
     local Status = Home:CreateInfoBox({
         Name = "Library Information",
-
-        Text = libraryInfo()
+        Text = libraryInfo(AreumUI)
     })
 
     Home:CreateSection("Navigation")
 
-    Home:CreateButton({
-        Name = "Open General",
-
-        Callback = function()
-            Window:SelectTab("General")
+    local function goTo(tabName)
+        return function()
+            Window:SelectTab(tabName)
         end
-    })
+    end
 
-    Home:CreateButton({
-        Name = "View Components",
+    addButton(Home, "Open General", goTo("General"))
+    addButton(Home, "View Components", goTo("Components"))
+    addButton(Home, "Customize Appearance", goTo("Appearance"))
+    addPrimaryButton(Home, "Open Settings", goTo("Settings"))
+    return Status
+end
 
-        Callback = function()
-            Window:SelectTab("Components")
-        end
-    })
-
-    Home:CreateButton({
-        Name = "Customize Appearance",
-
-        Callback = function()
-            Window:SelectTab("Appearance")
-        end
-    })
-
-    Home:CreateSystemButton({
-        Name = "Open Settings",
-
-        Callback = function()
-            Window:SelectTab("Settings")
-        end
-    })
-
-    --============================================================
-    -- GENERAL
-    --============================================================
-
+local function buildGeneral(General)
     General:CreateSection("General Settings")
 
     local Feature = General:CreateToggle({
         Name = "Enable Feature",
         Default = false,
-
         Callback = function(Value)
             print("[General] Feature:", Value)
         end
@@ -609,7 +686,6 @@ local function start()
     local Effects = General:CreateToggle({
         Name = "Visual Effects",
         Default = true,
-
         Callback = function(Value)
             print("[General] Visual Effects:", Value)
         end
@@ -617,14 +693,11 @@ local function start()
 
     local Intensity = General:CreateSlider({
         Name = "Intensity",
-
         Min = 0,
         Max = 100,
         Default = 50,
-
         Step = 1,
         Suffix = "%",
-
         Callback = function(Value)
             print("[General] Intensity:", Value)
         end
@@ -632,7 +705,6 @@ local function start()
 
     local Mode = General:CreateDropdown({
         Name = "Mode",
-
         Items = {
             "Default",
             "Performance",
@@ -641,7 +713,6 @@ local function start()
         },
 
         Default = "Default",
-
         Callback = function(Value)
             print("[General] Mode:", Value)
         end
@@ -649,58 +720,40 @@ local function start()
 
     General:CreateSection("Management")
 
-    General:CreateButton({
-        Name = "Print Current Values",
+    addButton(General, "Print Current Values", function()
+        print("Feature:", Feature:Get())
+        print("Effects:", Effects:Get())
+        print("Intensity:", Intensity:Get())
+        print("Mode:", Mode:Get())
+    end)
 
-        Callback = function()
-            print("Feature:", Feature:Get())
-            print("Effects:", Effects:Get())
-            print("Intensity:", Intensity:Get())
-            print("Mode:", Mode:Get())
-        end
-    })
+    addPrimaryButton(General, "Reset Settings", function()
+        Feature:Set(false)
+        Effects:Set(true)
+        Intensity:Set(50)
+        Mode:Set("Default")
+    end)
+end
 
-    General:CreateSystemButton({
-        Name = "Reset Settings",
-
-        Callback = function()
-            Feature:Set(false)
-            Effects:Set(true)
-            Intensity:Set(50)
-            Mode:Set("Default")
-        end
-    })
-
-    --============================================================
-    -- COMPONENTS
-    --============================================================
-
+local function buildComponents(Components)
     Components:CreateSection("Basic Components")
 
     local Toggle = Components:CreateToggle({
         Name = "Example Toggle",
-
         Default = false,
-
         Callback = function(Value)
             print("[Toggle]", Value)
         end
     })
 
-    Components:CreateButton({
-        Name = "Example Button",
-
-        Callback = function()
-            print("[Button] Pressed")
-        end
-    })
+    addButton(Components, "Example Button", function()
+        print("[Button] Pressed")
+    end)
 
     local TextBox = Components:CreateTextBox({
         Name = "Example TextBox",
-
         Placeholder = "Enter text...",
         Default = "",
-
         Callback = function(Text)
             print("[TextBox]", Text)
         end
@@ -710,14 +763,11 @@ local function start()
 
     local Slider = Components:CreateSlider({
         Name = "Example Slider",
-
         Min = 0,
         Max = 100,
         Default = 50,
-
         Step = 1,
         Suffix = "%",
-
         Callback = function(Value)
             print("[Slider]", Value)
         end
@@ -725,16 +775,12 @@ local function start()
 
     local Decimal = Components:CreateSlider({
         Name = "Decimal Slider",
-
         Min = 0,
         Max = 10,
         Default = 1.5,
-
         Step = 0.1,
         Suffix = "x",
-
         CallbackOnRelease = true,
-
         Callback = function(Value)
             print("[Decimal Slider]", Value)
         end
@@ -742,7 +788,6 @@ local function start()
 
     local Dropdown = Components:CreateDropdown({
         Name = "Example Dropdown",
-
         Items = {
             "Option 1",
             "Option 2",
@@ -753,9 +798,7 @@ local function start()
         },
 
         Default = "Option 1",
-
         MaxVisible = 4,
-
         Callback = function(Value)
             print("[Dropdown]", Value)
         end
@@ -763,62 +806,44 @@ local function start()
 
     Components:CreateSection("Component Controls")
 
-    Components:CreateButton({
-        Name = "Toggle Switch",
+    addButton(Components, "Toggle Switch", function()
+        Toggle:Toggle()
+    end)
 
-        Callback = function()
-            Toggle:Toggle()
-        end
-    })
+    addButton(Components, "Randomize Slider", function()
+        Slider:Set(math.random(0, 100))
+    end)
 
-    Components:CreateButton({
-        Name = "Randomize Slider",
+    addButton(Components, "Refresh Dropdown", function()
+        Dropdown:Refresh({
+            "Updated Option 1",
+            "Updated Option 2",
+            "Updated Option 3"
+        })
+    end)
 
-        Callback = function()
-            Slider:Set(math.random(0, 100))
-        end
-    })
+    addPrimaryButton(Components, "Reset Components", function()
+        Toggle:Set(false)
+        Slider:Set(50)
+        Decimal:Set(1.5)
 
-    Components:CreateButton({
-        Name = "Refresh Dropdown",
+        TextBox.Text = ""
 
-        Callback = function()
-            Dropdown:Refresh({
-                "Updated Option 1",
-                "Updated Option 2",
-                "Updated Option 3"
-            })
-        end
-    })
+        Dropdown:Refresh({
+            "Option 1",
+            "Option 2",
+            "Option 3",
+            "Option 4",
+            "Option 5",
+            "Option 6"
+        })
 
-    Components:CreateSystemButton({
-        Name = "Reset Components",
+        Dropdown:Set("Option 1")
+    end)
+end
 
-        Callback = function()
-            Toggle:Set(false)
-            Slider:Set(50)
-            Decimal:Set(1.5)
-
-            TextBox.Text = ""
-
-            Dropdown:Refresh({
-                "Option 1",
-                "Option 2",
-                "Option 3",
-                "Option 4",
-                "Option 5",
-                "Option 6"
-            })
-
-            Dropdown:Set("Option 1")
-        end
-    })
-
-    --============================================================
-    -- APPEARANCE
-    --============================================================
-
-    stage("Interface", "Applying appearance")
+-- Keep the Home summary synchronized with changes made on Appearance.
+local function buildAppearance(Appearance, AreumUI, Home, Status)
     Appearance:CreateSection("Theme")
 
     local backgroundInput
@@ -827,7 +852,6 @@ local function start()
         Name = "Theme",
         Items = Window:GetThemes(),
         Default = Window:GetTheme(),
-
         Callback = function(name)
             local hadOverride = Window.CustomBackground ~= ""
             if not Window:SetTheme(name) then
@@ -840,7 +864,7 @@ local function start()
             end
             backgroundInput.Text = ""
 
-            Status.Text = libraryInfo()
+            Status.Text = libraryInfo(AreumUI)
         end
     })
 
@@ -874,14 +898,11 @@ local function start()
         end
     })
 
-    Appearance:CreateButton({
-        Name = "Restore theme background",
-        Callback = function()
-            backgroundInput.Text = ""
-            Window:ResetBackground()
-            transparency:Set(65)
-        end
-    })
+    addButton(Appearance, "Restore theme background", function()
+        backgroundInput.Text = ""
+        Window:ResetBackground()
+        transparency:Set(65)
+    end)
 
     Appearance:CreateSection("Window and navigation")
 
@@ -922,9 +943,7 @@ local function start()
     local floating
     floating = Appearance:CreateToggle({
         Name = "Floating Button",
-
         Default = Window.MobileButton ~= nil,
-
         Callback = function(Value)
             if Value then
                 if Window.MobileButton then
@@ -949,17 +968,13 @@ local function start()
             end
         end
     })
+end
 
-    --============================================================
-    -- SETTINGS
-    --============================================================
-
-    stage("Interface", "Connecting shortcuts")
+local function buildSettings(Settings)
     Settings:CreateSection("Keyboard")
 
     Settings:CreateDropdown({
         Name = "Toggle Key",
-
         Items = {
             "LeftControl",
             "RightControl",
@@ -970,7 +985,6 @@ local function start()
         },
 
         Default = "LeftControl",
-
         Callback = function(Value)
             Window.ToggleKey = Enum.KeyCode[Value]
 
@@ -980,55 +994,72 @@ local function start()
 
     Settings:CreateSection("Window Controls")
 
-    Settings:CreateButton({
-        Name = "Collapse to title bar",
-        Callback = function() Window:Collapse() end
-    })
-
-    Settings:CreateButton({
-        Name = "Return to Home",
-
-        Callback = function()
-            Window:SelectTab("Home")
-        end
-    })
-
-    Settings:CreateButton({
-        Name = "Hide Interface",
-
-        Callback = function()
-            Window:Hide()
-        end
-    })
+    addButton(Settings, "Collapse to title bar", function()
+        Window:Collapse()
+    end)
+    addButton(Settings, "Return to Home", function()
+        Window:SelectTab("Home")
+    end)
+    addButton(Settings, "Hide Interface", function()
+        Window:Hide()
+    end)
 
     Settings:CreateInfoBox({
         Name = "Interface Controls",
-
-        Text = "Use Left Control to show or hide the interface "
-            .. "on desktop. Touchscreen users can use the "
-            .. "floating button."
+        Text = "Use the selected toggle key or floating button to reopen a hidden window. "
+            .. "Ending a session requires running the loader again."
     })
 
-    Settings:CreateSystemButton({
-        Name = "Unload Interface",
+    addPrimaryButton(Settings, "Unload Interface", function()
+        Window:RequestUnload()
+    end, Color3.fromRGB(180, 45, 60))
+end
 
-        Color = Color3.fromRGB(180, 45, 60),
+-- Startup sequence
+-- ------------------------------------------------------------------------
 
-        Callback = function()
-            Window:Unload()
-        end
-    })
+local function buildInterface(AreumUI)
+    stage("Interface", "Creating window")
+    createWindow(AreumUI)
 
+    stage("Interface", "Building navigation")
+    local Home = Window:CreateTab("Home", "Home")
+    local General = Window:CreateTab("General", "Grid")
+    local Components = Window:CreateTab("Components", "Code")
+    local Appearance = Window:CreateTab("Appearance", "Sun")
+    local Settings = Window:CreateTab("Settings", "Settings")
+
+    stage("Interface", "Preparing controls")
+    local status = buildHome(Home, AreumUI)
+    buildGeneral(General)
+    buildComponents(Components)
+
+    stage("Interface", "Applying appearance")
+    buildAppearance(Appearance, AreumUI, Home, status)
+
+    stage("Interface", "Connecting shortcuts")
+    buildSettings(Settings)
     return AreumUI.Version
 end
 
+local function start()
+    if not authorize() then return nil end
+
+    local libraries = {}
+    for _, entry in ipairs(libraryList) do
+        libraries[entry.name] = loadLibrary(entry, stage)
+    end
+    return buildInterface(libraries["Areum UI"])
+end
+
+-- A startup failure must clean up immediately, without a confirmation prompt.
 local success, result = pcall(start)
 if not success then
     warn("[AreumUI] " .. currentStage .. " failed: " .. tostring(result))
     if Window then
         pcall(function() Window:Destroy() end)
     end
-    splash:finish(false, total, failure)
+    splash:finish(false, total)
     error(result, 0)
 end
 
