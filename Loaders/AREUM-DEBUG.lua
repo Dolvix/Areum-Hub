@@ -1,4 +1,4 @@
--- Areum Hub | Publish the module and this loader together.
+-- Areum Hub | Client-only GitHub loader. No Roblox server scripts required.
 -- Add further dependencies in initialization order. Each must return a table.
 local libraryList = {
     {
@@ -13,11 +13,11 @@ local function loadLibrary(entry, stage)
         error("[AreumUI] " .. entry.name .. ": " .. message .. "\nSource: " .. entry.url, 0)
     end
 
-    stage("Libraries", "Downloading " .. entry.name)
     if type(loadstring) ~= "function" then
-        fail("Loading AREUM-DATA requires loadstring.")
+        fail("Use the embedded AREUM-STANDALONE loader in a standard LocalScript.")
     end
 
+    stage("Libraries", "Downloading " .. entry.name)
     local downloaded, source = pcall(function()
         return game:HttpGet(entry.url)
     end)
@@ -70,11 +70,15 @@ local function loadLibrary(entry, stage)
     return library
 end
 
--- Read the existing repository data module before loading any UI library.
-local accessModule = {
-    name = "Areum Data",
-    url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/AREUM-DATA.lua"
-}
+local function loadAccess(stage)
+    local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "1"}, stage)
+    local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
+    return auth.new(data)
+end
+
+local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local authSession
 
 local months = {
     "January", "February", "March", "April", "May", "June",
@@ -91,38 +95,10 @@ local function formatDate(timestamp)
     return string.format("%s %d%s, %d", months[date.month], day, suffix, date.year)
 end
 
-local function activeBan(data)
-    assert(type(data.BannedIds) == "table", "Missing BannedIds in AREUM-DATA")
-    local player = game:GetService("Players").LocalPlayer
-    assert(player, "Local player is unavailable")
-    local now = os.time()
-    local latest
-    for _, record in pairs(data.BannedIds) do
-        assert(type(record) == "table" and tonumber(record.User), "Invalid BannedIds record")
-        if tonumber(record.User) == player.UserId then
-            local expiry = record.UnbanDate
-            -- -1 is permanent. Keep legacy nil and zero entries compatible.
-            if expiry == nil or tonumber(expiry) == 0 or tonumber(expiry) == -1 then
-                return {Reason = record.Reason}
-            end
-            expiry = assert(tonumber(expiry), "Invalid UnbanDate in AREUM-DATA")
-            if expiry > now and (not latest or expiry > latest.UnbanDate) then
-                latest = {Reason = record.Reason, UnbanDate = expiry}
-            end
-        end
-    end
-    return latest
-end
-
 -- The splash is self-contained so it can appear before the first download.
 local TweenService = game:GetService("TweenService")
 local function createSplash()
-    local ok, parent = pcall(function()
-        return type(gethui) == "function" and gethui()
-    end)
-    if not ok or typeof(parent) ~= "Instance" then
-        parent = game:GetService("CoreGui")
-    end
+    local parent = playerGui
 
     local function make(kind, container, props)
         local object = Instance.new(kind)
@@ -220,7 +196,8 @@ local function createSplash()
 
     -- The drawer is a sibling of the card. Only the drawer slides through the
     -- clipping frame, so the loading card remains readable during the reveal.
-    function splash:requestKey(data, ban)
+    function splash:requestKey(state)
+        local ban = state.ban
         local blocked = ban ~= nil
         local height = blocked and 280 or 190
         local extra = height + 10
@@ -318,32 +295,47 @@ local function createSplash()
             })
         else
             local enter = action("Enter", true)
-            local hint = caption("3 attempts remaining", 93)
+            local hint = caption(state.remaining == 1 and "1 attempt remaining"
+                or tostring(state.remaining) .. " attempts remaining", 93)
             hint.TextColor3 = Color3.fromHex("B7B3C5")
             hint.TextSize = 13
-            local remaining = 3
+            local pending = false
 
             local function submit()
-                if resolved then return end
+                if resolved or pending then return end
                 local key = input.Text:match("^%s*(.-)%s*$")
                 if key == "" then
                     hint.Text = "Enter a key to continue."
                     return
                 end
-                if table.find(data.AvailableKeys, key) then
+                pending = true
+                input.TextEditable = false
+                enter.Text = "Checking..."
+                hint.Text = "Checking daily key"
+                local ok, reply = pcall(authSession.CheckKey, authSession, key)
+                if not ok then reply = {status = "unavailable"} end
+                if resolved then return end
+
+                if reply.status == "accepted" then
                     finish("accepted")
                     return
                 end
-                remaining -= 1
-                input.Text = ""
+                pending = false
+                enter.Text = "Enter"
+                input.TextEditable = true
                 hint.TextColor3 = errorColor
                 animate(border, 0.16, {Color = errorColor})
-                if remaining == 0 then
+                if reply.status == "locked" then
                     hint.Text = "Too many attempts. Unloading..."
                     finish("limit")
-                else
-                    hint.Text = remaining == 1 and "Invalid key. 1 attempt left."
+                elseif reply.status == "banned" or reply.status == "unregistered" or reply.status == "expired" then
+                    finish(reply)
+                elseif reply.status == "invalid" then
+                    input.Text = ""
+                    hint.Text = reply.remaining == 1 and "Invalid key. 1 attempt left."
                         or "Invalid key. 2 attempts left."
+                else
+                    hint.Text = "Key verification unavailable."
                 end
             end
             enter.Activated:Connect(submit)
@@ -366,10 +358,10 @@ local function createSplash()
         task.wait(0.31)
         clip:Destroy()
         groupScale:Destroy()
-        return result == "accepted"
+        return result
     end
 
-    function splash:finish(success, total)
+    function splash:finish(success, total, failure)
         if success == nil then
             subtitle.Text = "Unloading"
             status.Text = "Startup cancelled"
@@ -378,7 +370,7 @@ local function createSplash()
             task.wait(0.32)
         else
             subtitle.Text = "Startup stopped"
-            status.Text = "See console for details"
+            status.Text = failure or "See console for details"
             status.TextColor3 = Color3.fromHex("FFADBB")
             task.wait(2)
         end
@@ -398,7 +390,7 @@ end
 
 local Window
 local splash = createSplash()
-local total = 3 + 1 + #libraryList * 3 + 5 -- Data, authorization, libraries and window setup.
+local total = 6 + 1 + #libraryList * 3 + 5 -- Auth, data, prompt, libraries and window.
 local started = 0
 local currentStage = "Preparing startup"
 
@@ -410,14 +402,29 @@ local function stage(section, detail)
     task.wait(0.13)
 end
 
+local failure
 local function authorize()
-    local data = loadLibrary(accessModule, stage)
-    local ban = activeBan(data)
-    if not ban then
-        assert(type(data.AvailableKeys) == "table" and #data.AvailableKeys > 0, "Missing AvailableKeys in AREUM-DATA")
+    authSession = loadAccess(stage)
+    local state = authSession:Status()
+    if state.status == "ready" or state.status == "banned" then
+        stage("Access", state.ban and "Access restricted" or "Reedem your key below")
+        local result = splash:requestKey(state)
+        if result == "accepted" then return true end
+        if type(result) ~= "table" then return false end
+        state = result
+        if state.status == "banned" then
+            splash:update("Access", "Access restricted", started, total)
+            splash:requestKey(state)
+            return false
+        end
     end
-    stage("Access", ban and "Access restricted" or "Reedem your key below")
-    return splash:requestKey(data, ban)
+    local messages = {
+        locked = "Too many attempts.",
+        unregistered = "No key for this account.",
+        expired = "No key for today (UTC)."
+    }
+    failure = messages[state.status] or "Key check unavailable."
+    error(failure, 0)
 end
 
 local function start()
@@ -435,6 +442,7 @@ local function start()
     --============================================================
 
     Window = AreumUI:CreateWindow({
+        Parent = playerGui,
         Name = "AreumHub_Universal",
         ToggleKey = Enum.KeyCode.LeftControl,
 
@@ -980,7 +988,7 @@ if not success then
     if Window then
         pcall(function() Window:Destroy() end)
     end
-    splash:finish(false, total)
+    splash:finish(false, total, failure)
     error(result, 0)
 end
 

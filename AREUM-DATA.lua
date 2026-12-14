@@ -1,16 +1,10 @@
-local Data = {}
-
-Data.AvailableKeys = {
-    "AREUM-1x9b3g0h6q-$0512",
-    "BETA"
-}
+-- Public client data. Only publish digests, never the keys or issuing secret.
+local Data = {DailyHashes = {}}
 
 Data.BannedIds = {
-    --[[{
-        User = 6050294663,
-        Reason = nil,
-        UnbanDate = -1, -- Unix
-    },]]
+    -- {User = 123456789, Reason = "Example", UnbanDate = -1},
 }
 
+-- New-AreumKey.ps1 maintains one block per account below.
+-- END DAILY HASHES
 return Data
