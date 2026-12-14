@@ -180,8 +180,24 @@ end
 -- Explicit bindings preserve user-specified colors and the selected control state.
 
 function Window:_bindColor(object, key, role)
-    local map = self.colors[object] or {}
-    self.colors[object] = map
+    local map = self.colors[object]
+    if not map then
+        -- Keep a strong reference even when only the GUI hierarchy owns the widget.
+        map = {}
+        self.colors[object] = map
+        object.Destroying:Once(function()
+            self.colors[object] = nil
+            local active = self.moves[object]
+            if active then
+                self.moves[object] = nil
+                for property, tween in pairs(active) do
+                    active[property] = nil
+                    tween:Cancel()
+                    tween:Destroy()
+                end
+            end
+        end)
+    end
     map[key] = role
     object[key] = type(role) == "function" and role(self.ThemeData) or self.ThemeData[role]
 end
@@ -196,6 +212,11 @@ end
 function Window:_styleSurface(object)
     rounded(object, 9)
     object.BackgroundTransparency = 0.04
+    self:_addStroke(object)
+    if not object:IsA("GuiButton") then
+        self:_bindColor(object, "BackgroundColor3", "Row")
+        return object
+    end
     local hovered, pressed = false, false
 
     local function color(themeData)
@@ -205,36 +226,34 @@ function Window:_styleSurface(object)
         return hovered and themeData.Hover or themeData.Row
     end
     self:_bindColor(object, "BackgroundColor3", color)
-    self:_addStroke(object)
-    if object:IsA("GuiButton") then
-        local function paint()
-            self:_tween(object, "BackgroundColor3", color(self.ThemeData), 0.13)
-        end
-        object.MouseEnter:Connect(function()
-            hovered = true
-            paint()
-        end)
-        object.MouseLeave:Connect(function()
-            hovered = false
-            pressed = false
-            paint()
-        end)
-        object.InputBegan:Connect(function(input)
-            if isPointer(input) then
-                pressed = true
-                paint()
-            end
-        end)
-        object.InputEnded:Connect(function(input)
-            if isPointer(input) then
-                pressed = false
-                if input.UserInputType == Enum.UserInputType.Touch then
-                    hovered = false
-                end
-                paint()
-            end
-        end)
+
+    local function paint()
+        self:_tween(object, "BackgroundColor3", color(self.ThemeData), 0.13)
     end
+    object.MouseEnter:Connect(function()
+        hovered = true
+        paint()
+    end)
+    object.MouseLeave:Connect(function()
+        hovered = false
+        pressed = false
+        paint()
+    end)
+    object.InputBegan:Connect(function(input)
+        if isPointer(input) then
+            pressed = true
+            paint()
+        end
+    end)
+    object.InputEnded:Connect(function(input)
+        if isPointer(input) then
+            pressed = false
+            if input.UserInputType == Enum.UserInputType.Touch then
+                hovered = false
+            end
+            paint()
+        end
+    end)
     return object
 end
 -- Local vector glyphs on a 24 x 24 grid. A single path may contain several strokes.
@@ -707,9 +726,7 @@ function AreumUI:CreateWindow(config)
         TabButtons = {},
         Pages = {},
         falls = {},
-        colors = setmetatable({}, {
-            __mode = "k"
-        }),
+        colors = {},
         moves = setmetatable({}, {
             __mode = "k"
         }),
@@ -784,11 +801,13 @@ function AreumUI:CreateWindow(config)
     local handle = create("Frame", bar, {
         Size = udim2(1, -145, 1, 0)
     })
-    window:_bindColor(rounded(create("Frame", handle, {
+    window.TitleAccent = rounded(create("Frame", handle, {
+        Name = "TitleAccent",
         Position = fromOffset(15, 18),
         Size = fromOffset(4, 24),
         BackgroundTransparency = 0
-    }), 3), "BackgroundColor3", "Accent")
+    }), 3)
+    window:_bindColor(window.TitleAccent, "BackgroundColor3", "Accent")
     window.TitleLabel = window:_label(handle, "", fromOffset(29, 0), udim2(1, -32, 1, 0), "Light")
     window.TitleLabel.Font = Enum.Font.GothamBold
     window:SetTitle(config.Title or "Areum Hub")
