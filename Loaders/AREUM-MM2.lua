@@ -1792,7 +1792,7 @@ end
 -- General controls ---------------------------------------------------------
 local function buildGeneral(General)
     General:CreateInfoBox({
-        Name = "General Info",
+        Name = "General Tab Info:",
         Text = [[
             General tab is used for basic gameplay.
             Don't abuse features too much (please).
@@ -1902,7 +1902,7 @@ end
 
 local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
-        Name = "Player Tab Info",
+        Name = "Player Tab Info:",
         Text = [[
             Player tab is used for character configuration.
             Please note that some features are only available for Premium users ⭐
@@ -1990,6 +1990,106 @@ local function buildPlayerTab(PlayerTab)
         Step = 1,
         Suffix = " strengh",
     })
+    
+end
+
+local function buildVisuals(Visuals)
+    Visuals:CreateInfoBox({
+        Name = "Visuals Tab Info:",
+        Text = [[
+            Visuals tab is used for UI / World Look editing.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
+    Visuals:CreateSection("World | World Configuration")
+
+    setting(Visuals, "fullbright", "Toggle", {
+        Name = "Fullbright",
+        Default = false,
+    })
+
+    setting(Visuals, "skychanger", "Toggle", {
+        Name = "Skybox Changer",
+        Default = false,
+    })
+
+    setting(Visuals, "skybox_id", "TextBox", {
+        Name = "Set Skybox ID",
+        Default = "",
+        Placeholder = "rbxassetid://..",
+        Callback = function(text)
+            if text ~= "" and tonumber(text) then
+                
+            end
+        end
+    })
+
+    Visuals:CreateSection("Visuals | ESPs & Traces")
+
+    setting(Visuals, "esp_everyone", "Toggle", {
+        Name = "ESP Everyone",
+        Default = false,
+    })
+
+    setting(Visuals, "esp_innocents", "Toggle", {
+        Name = "ESP Innocents",
+        Default = false,
+    })
+
+    setting(Visuals, "esp_murderer", "Toggle", {
+        Name = "ESP Murderer",
+        Default = false,
+    })
+
+    setting(Visuals, "esp_sheriff", "Toggle", {
+        Name = "ESP Sheriff",
+        Default = false,
+    })
+
+    setting(Visuals, "esp_bodies", "Toggle", {
+        Name = "ESP Bodies",
+        Default = false,
+    })
+
+    setting(Visuals, "esp_gun", "Toggle", {
+        Name = "ESP Gun",
+        Default = false,
+    })
+
+    setting(Visuals, "tracers", "Toggle", {
+        Name = "Tracers",
+        Default = false,
+    })
+
+    Visuals:CreateSection("Visuals | Configurations")
+
+    setting(Visuals, "esp_outline_transparency", "Slider", {
+        Name = "ESP Outline Transparency",
+        Min = 0,
+        Max = 100,
+        Default = 0,
+        Step = 1,
+        Suffix = "%",
+    })
+
+    setting(Visuals, "esp_fill_transparency", "Slider", {
+        Name = "ESP Fill Transparency",
+        Min = 0,
+        Max = 100,
+        Default = 50,
+        Step = 1,
+        Suffix = "%",
+    })
+
+    Visuals:CreateSection("Visuals | In-Game UI")
+
+    setting(Visuals, "death_screen", "Toggle", {
+        Name = "Death Screen Hidden",
+        Default = false,
+    })
+
     
 end
 
@@ -2149,9 +2249,10 @@ local function buildInterface(AreumUI)
 
     stage("Interface", "Building navigation")
     local Home = Window:CreateTab("Home", "Home")
-    local Autofarm = Window:CreateTab("Autofarm", "Grid")
+    local Autofarm = Window:CreateTab("Autofarm", "Bolt")
     local General = Window:CreateTab("General", "Code")
     local PlayerTab = Window:CreateTab("Player", "User")
+    local Visuals = Window:CreateTab("Visuals", "Folder")
     local Appearance = Window:CreateTab("Appearance", "Sun")
     local Settings = Window:CreateTab("Settings", "Settings")
 
@@ -2160,6 +2261,7 @@ local function buildInterface(AreumUI)
     buildAutofarm(Autofarm)
     buildGeneral(General)
     buildPlayerTab(PlayerTab)
+    buildVisuals(Visuals)
 
     stage("Interface", "Applying appearance")
     buildAppearance(Appearance, AreumUI, Home, status)
