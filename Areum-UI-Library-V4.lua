@@ -1,55 +1,36 @@
 --[[
-    ============================================================
-                        AREUM UI LIBRARY
-                          Version 4.0.1
-    ============================================================
+    ==========================================================
+                       AREUM UI LIBRARY
+                         Version 4.0.2
+    ==========================================================
 
     Developer: Areum
     Language: Luau
-
-    Components:
-        Window
-        Tabs
-        Sections
-        Buttons
-        System Buttons
-        Toggles
-        Sliders
-        Dropdowns
-        TextBoxes
-        InfoBoxes
-        Mobile Button
-
-    ============================================================
 ]]
 
 --============================================================
--- LIBRARY INITIALIZATION
+-- INITIALIZATION
 --============================================================
 
 local AreumUI = {}
-AreumUI.Version = "4.0.1"
+AreumUI.Version = "4.0.2"
 
-local WindowMethods = {}
-WindowMethods.__index = WindowMethods
+local Window = {}
+Window.__index = Window
 
-local TabMethods = {}
-TabMethods.__index = TabMethods
-
---============================================================
--- SERVICES
---============================================================
+local Tab = {}
+Tab.__index = Tab
 
 local UIS = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
+local TS = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 
 local RGB = Color3.fromRGB
 local Offset = UDim2.fromOffset
 local Scale = UDim2.fromScale
 
-local WHITE = RGB(245, 245, 250)
-local BLACK = RGB(0, 0, 0)
+local WHITE = RGB(248, 248, 252)
+local MUTED = RGB(185, 185, 199)
 
 local FONT = Enum.Font.GothamMedium
 local BOLD = Enum.Font.GothamBold
@@ -60,132 +41,108 @@ local BOLD = Enum.Font.GothamBold
 
 local Themes = {
     Violet = {
-        BackgroundGradient = {
-            RGB(18, 10, 26),
-            RGB(8, 6, 12)
-        },
-
-        Sidebar = RGB(12, 10, 17),
-        Row = RGB(24, 21, 31),
-        Stroke = RGB(54, 39, 72),
-        Accent = RGB(148, 77, 255),
-        TextMuted = RGB(162, 155, 180),
-
-        BackgroundImage = "rbxassetid://14731252126"
-    },
-
-    Xmas = {
-        BackgroundGradient = {
-            RGB(2, 35, 2),
-            RGB(1, 15, 1)
-        },
-
-        Sidebar = RGB(35, 12, 12),
-        Row = RGB(42, 18, 18),
-        Stroke = RGB(64, 87, 30),
-        Accent = RGB(73, 210, 63),
-        TextMuted = RGB(150, 190, 150),
-
-        BackgroundImage = "rbxassetid://15769220526"
+        Background = RGB(23, 19, 34),
+        Gradient = RGB(15, 13, 23),
+        Sidebar = RGB(28, 24, 39),
+        Row = RGB(39, 34, 52),
+        Hover = RGB(52, 44, 71),
+        Stroke = RGB(72, 60, 94),
+        Accent = RGB(160, 105, 255),
+        Image = "rbxassetid://14731252126"
     },
 
     Ocean = {
-        BackgroundGradient = {
-            RGB(12, 22, 36),
-            RGB(5, 9, 14)
-        },
-
-        Sidebar = RGB(6, 9, 14),
-        Row = RGB(16, 22, 32),
-        Stroke = RGB(28, 42, 64),
-        Accent = RGB(60, 160, 255),
-        TextMuted = RGB(140, 165, 200),
-
-        BackgroundImage = "rbxassetid://9544622638"
+        Background = RGB(19, 30, 45),
+        Gradient = RGB(12, 19, 30),
+        Sidebar = RGB(23, 36, 52),
+        Row = RGB(31, 47, 67),
+        Hover = RGB(40, 62, 88),
+        Stroke = RGB(55, 80, 110),
+        Accent = RGB(80, 175, 255),
+        Image = "rbxassetid://9544622638"
     },
 
     Crimson = {
-        BackgroundGradient = {
-            RGB(28, 12, 12),
-            RGB(10, 5, 5)
-        },
-
-        Sidebar = RGB(15, 8, 8),
-        Row = RGB(31, 18, 18),
-        Stroke = RGB(65, 32, 32),
-        Accent = RGB(255, 85, 85),
-        TextMuted = RGB(200, 150, 150),
-
-        BackgroundImage = "rbxassetid://92523071261344"
-    },
-
-    Noise = {
-        BackgroundGradient = {
-            RGB(65, 65, 65),
-            RGB(24, 24, 24)
-        },
-
-        Sidebar = RGB(22, 22, 22),
-        Row = RGB(43, 43, 43),
-        Stroke = RGB(65, 65, 65),
-        Accent = RGB(210, 210, 210),
-        TextMuted = RGB(165, 165, 165),
-
-        BackgroundImage = "rbxassetid://79071105946443"
-    },
-
-    Sakura = {
-        BackgroundGradient = {
-            RGB(45, 22, 40),
-            RGB(20, 10, 19)
-        },
-
-        Sidebar = RGB(30, 15, 27),
-        Row = RGB(48, 25, 43),
-        Stroke = RGB(83, 43, 70),
-        Accent = RGB(255, 155, 217),
-        TextMuted = RGB(200, 155, 185),
-
-        BackgroundImage = "rbxassetid://17070917034"
+        Background = RGB(39, 20, 24),
+        Gradient = RGB(23, 13, 16),
+        Sidebar = RGB(45, 23, 28),
+        Row = RGB(58, 31, 36),
+        Hover = RGB(78, 40, 47),
+        Stroke = RGB(105, 53, 61),
+        Accent = RGB(255, 92, 102),
+        Image = "rbxassetid://92523071261344"
     },
 
     Void = {
-        BackgroundGradient = {
-            RGB(17, 17, 17),
-            RGB(0, 0, 0)
-        },
+        Background = RGB(21, 21, 23),
+        Gradient = RGB(10, 10, 12),
+        Sidebar = RGB(25, 25, 28),
+        Row = RGB(37, 37, 41),
+        Hover = RGB(48, 48, 54),
+        Stroke = RGB(68, 68, 76),
+        Accent = RGB(235, 235, 245),
+        Image = "rbxassetid://128985227018816"
+    },
 
-        Sidebar = RGB(8, 8, 8),
-        Row = RGB(18, 18, 18),
-        Stroke = RGB(35, 35, 35),
-        Accent = RGB(255, 255, 255),
-        TextMuted = RGB(168, 168, 168),
+    Sakura = {
+        Background = RGB(47, 26, 42),
+        Gradient = RGB(28, 16, 25),
+        Sidebar = RGB(53, 30, 48),
+        Row = RGB(68, 39, 60),
+        Hover = RGB(88, 52, 79),
+        Stroke = RGB(112, 66, 99),
+        Accent = RGB(255, 157, 218),
+        Image = "rbxassetid://17070917034"
+    },
 
-        BackgroundImage = "rbxassetid://128985227018816"
+    Noise = {
+        Background = RGB(48, 48, 52),
+        Gradient = RGB(24, 24, 27),
+        Sidebar = RGB(40, 40, 44),
+        Row = RGB(57, 57, 62),
+        Hover = RGB(72, 72, 78),
+        Stroke = RGB(92, 92, 100),
+        Accent = RGB(220, 220, 230),
+        Image = "rbxassetid://79071105946443"
+    },
+
+    Xmas = {
+        Background = RGB(20, 39, 29),
+        Gradient = RGB(12, 24, 18),
+        Sidebar = RGB(26, 44, 34),
+        Row = RGB(34, 57, 44),
+        Hover = RGB(46, 74, 58),
+        Stroke = RGB(63, 94, 76),
+        Accent = RGB(104, 230, 143),
+        Image = "rbxassetid://15769220526"
     }
 }
+
+for _, theme in pairs(Themes) do
+    theme.TextMuted = MUTED
+    theme.BackgroundImage = theme.Image
+
+    theme.BackgroundGradient = {
+        theme.Background,
+        theme.Gradient
+    }
+end
 
 AreumUI.Themes = Themes
 
 --============================================================
--- ANIMATION PRESETS
+-- ANIMATIONS
 --============================================================
 
 local Motion = {
-    Instant = TweenInfo.new(
-        0.1,
+    Fast = TweenInfo.new(
+        0.14,
         Enum.EasingStyle.Quad,
         Enum.EasingDirection.Out
     ),
 
-    Fast = TweenInfo.new(
-        0.15,
-        Enum.EasingStyle.Quart,
-        Enum.EasingDirection.Out
-    ),
-
     Normal = TweenInfo.new(
-        0.24,
+        0.22,
         Enum.EasingStyle.Quart,
         Enum.EasingDirection.Out
     ),
@@ -197,27 +154,27 @@ local Motion = {
     ),
 
     Open = TweenInfo.new(
-        0.4,
+        0.38,
         Enum.EasingStyle.Quint,
         Enum.EasingDirection.Out
     ),
 
     Close = TweenInfo.new(
-        0.22,
+        0.18,
         Enum.EasingStyle.Quart,
         Enum.EasingDirection.In
     )
 }
 
 --============================================================
--- UTILITY FUNCTIONS
+-- UTILITIES
 --============================================================
 
-local function Create(className, properties, parent)
-    local object = Instance.new(className)
+local function New(class, properties, parent)
+    local object = Instance.new(class)
 
-    for property, value in pairs(properties or {}) do
-        object[property] = value
+    for key, value in pairs(properties or {}) do
+        object[key] = value
     end
 
     object.Parent = parent
@@ -226,22 +183,22 @@ local function Create(className, properties, parent)
 end
 
 local function Corner(parent, radius)
-    return Create("UICorner", {
+    return New("UICorner", {
         CornerRadius = UDim.new(0, radius or 8)
     }, parent)
 end
 
 local function Stroke(parent, color, transparency)
-    return Create("UIStroke", {
+    return New("UIStroke", {
         Color = color,
-        Thickness = 1,
         Transparency = transparency or 0.5,
+        Thickness = 1,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     }, parent)
 end
 
 local function Padding(parent, horizontal, vertical)
-    return Create("UIPadding", {
+    return New("UIPadding", {
         PaddingLeft = UDim.new(0, horizontal),
         PaddingRight = UDim.new(0, horizontal),
         PaddingTop = UDim.new(0, vertical),
@@ -250,18 +207,20 @@ local function Padding(parent, horizontal, vertical)
 end
 
 local function Layout(parent, spacing)
-    return Create("UIListLayout", {
+    return New("UIListLayout", {
         Padding = UDim.new(0, spacing or 8),
         SortOrder = Enum.SortOrder.LayoutOrder
     }, parent)
 end
 
 local function Label(parent, text, size, position, color)
-    return Create("TextLabel", {
+    return New("TextLabel", {
         BackgroundTransparency = 1,
 
         Text = tostring(text or ""),
         TextColor3 = color or WHITE,
+        TextTransparency = 0,
+
         TextSize = 14,
         Font = FONT,
 
@@ -269,7 +228,9 @@ local function Label(parent, text, size, position, color)
         Position = position,
 
         TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd
+        TextTruncate = Enum.TextTruncate.AtEnd,
+
+        ZIndex = 5
     }, parent)
 end
 
@@ -280,40 +241,35 @@ local function Button(parent, properties)
     properties.BorderSizePixel = 0
 
     properties.Text = properties.Text or ""
-    properties.TextSize = properties.TextSize or 14
     properties.TextColor3 = properties.TextColor3 or WHITE
-    properties.Font = properties.Font or FONT
+    properties.TextTransparency = 0
+    properties.TextSize = properties.TextSize or 14
 
-    return Create("TextButton", properties, parent)
+    properties.Font = properties.Font or FONT
+    properties.ZIndex = properties.ZIndex or 4
+
+    return New("TextButton", properties, parent)
 end
 
-local function FormatAssetId(value)
+local function Asset(value)
     if value == nil then
         return ""
     end
 
-    local input = tostring(value):gsub("%s+", "")
+    local text = tostring(value):gsub("%s+", "")
 
-    if input == "" then
-        return ""
+    if text:match("^rbxasset://") then
+        return text
     end
 
-    if input:match("^rbxasset://") then
-        return input
-    end
+    local id = text:match("^%d+$")
+        or text:match("^rbxassetid://(%d+)$")
+        or text:match("[?&]id=(%d+)")
+        or text:match("/library/(%d+)")
+        or text:match("/asset/(%d+)")
+        or text:match("/catalog/(%d+)")
 
-    local id = input:match("^%d+$")
-        or input:match("^rbxassetid://(%d+)$")
-        or input:match("[?&]id=(%d+)")
-        or input:match("/library/(%d+)")
-        or input:match("/asset/(%d+)")
-        or input:match("/catalog/(%d+)")
-
-    if id then
-        return "rbxassetid://" .. id
-    end
-
-    return ""
+    return id and "rbxassetid://" .. id or ""
 end
 
 local function Callback(callback, ...)
@@ -330,7 +286,7 @@ local function Callback(callback, ...)
     end, ...)
 end
 
-local function IsPointer(input)
+local function Pointer(input)
     return input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch
 end
@@ -340,8 +296,6 @@ local function GetParent()
         if typeof(gethui) == "function" then
             return gethui()
         end
-
-        return nil
     end)
 
     if success and typeof(result) == "Instance" then
@@ -400,11 +354,7 @@ local function Tween(window, object, info, properties, channel, finished)
         window.Tweens[object] = registry
     end
 
-    local tween = TweenService:Create(
-        object,
-        info,
-        properties
-    )
+    local tween = TS:Create(object, info, properties)
 
     registry[channel] = tween
 
@@ -430,10 +380,54 @@ local function Tween(window, object, info, properties, channel, finished)
 end
 
 --============================================================
--- CONNECTION MANAGEMENT
+-- BUTTON EFFECTS
 --============================================================
 
-function WindowMethods:_Connect(signal, callback)
+local function Hover(window, button, normal, highlighted)
+    local hovered = false
+
+    button.MouseEnter:Connect(function()
+        hovered = true
+
+        Tween(window, button, Motion.Fast, {
+            BackgroundColor3 = highlighted
+        }, "Hover")
+    end)
+
+    button.MouseLeave:Connect(function()
+        hovered = false
+
+        Tween(window, button, Motion.Fast, {
+            BackgroundColor3 = normal
+        }, "Hover")
+    end)
+
+    button.InputBegan:Connect(function(input)
+        if Pointer(input) then
+            Tween(window, button, Motion.Fast, {
+                BackgroundColor3 = highlighted:Lerp(WHITE, 0.12)
+            }, "Hover")
+        end
+    end)
+
+    button.InputEnded:Connect(function(input)
+        if Pointer(input) then
+            if input.UserInputType == Enum.UserInputType.Touch then
+                hovered = false
+            end
+
+            Tween(window, button, Motion.Fast, {
+                BackgroundColor3 = hovered and highlighted or normal
+            }, "Hover")
+        end
+    end)
+end
+
+--============================================================
+-- INPUT MANAGEMENT
+--============================================================
+
+function Window:_Connect(signal, callback)
     local connection = signal:Connect(callback)
 
     table.insert(self.Connections, connection)
@@ -441,69 +435,12 @@ function WindowMethods:_Connect(signal, callback)
     return connection
 end
 
---============================================================
--- BUTTON INTERACTIONS
---============================================================
-
-local function Interact(window, button, baseColor, hoverColor)
-    local hovering = false
-    local pressing = false
-
-    local function Refresh()
-        local color = baseColor
-
-        if pressing then
-            color = hoverColor:Lerp(WHITE, 0.08)
-        elseif hovering then
-            color = hoverColor
-        end
-
-        Tween(window, button, Motion.Fast, {
-            BackgroundColor3 = color
-        }, "Interaction")
-    end
-
-    button.MouseEnter:Connect(function()
-        hovering = true
-        Refresh()
-    end)
-
-    button.MouseLeave:Connect(function()
-        hovering = false
-        pressing = false
-        Refresh()
-    end)
-
-    button.InputBegan:Connect(function(input)
-        if IsPointer(input) then
-            pressing = true
-            Refresh()
-        end
-    end)
-
-    button.InputEnded:Connect(function(input)
-        if IsPointer(input) then
-            pressing = false
-
-            if input.UserInputType == Enum.UserInputType.Touch then
-                hovering = false
-            end
-
-            Refresh()
-        end
-    end)
-end
-
---============================================================
--- SHARED INPUT CONTROLLER
---============================================================
-
-function WindowMethods:_BeginPointer(input, update, finish)
-    if self.Pointer or self.Destroyed then
+function Window:_BeginPointer(input, update, finish)
+    if self.ActivePointer or self.Destroyed then
         return false
     end
 
-    self.Pointer = {
+    self.ActivePointer = {
         Input = input,
         Update = update,
         Finish = finish
@@ -512,46 +449,46 @@ function WindowMethods:_BeginPointer(input, update, finish)
     return true
 end
 
-function WindowMethods:_EndPointer()
-    local pointer = self.Pointer
+function Window:_EndPointer()
+    local active = self.ActivePointer
 
-    self.Pointer = nil
+    self.ActivePointer = nil
 
-    if pointer and pointer.Finish then
-        pointer.Finish()
+    if active and active.Finish then
+        active.Finish()
     end
 end
 
-function WindowMethods:_SetupInput()
+function Window:_SetupInput()
     self:_Connect(UIS.InputChanged, function(input)
-        local pointer = self.Pointer
+        local active = self.ActivePointer
 
-        if not pointer then
+        if not active then
             return
         end
 
-        if pointer.Input.UserInputType == Enum.UserInputType.Touch then
-            if pointer.Input ~= input then
+        if active.Input.UserInputType == Enum.UserInputType.Touch then
+            if input ~= active.Input then
                 return
             end
         elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
             return
         end
 
-        pointer.Update(input)
+        active.Update(input)
     end)
 
     self:_Connect(UIS.InputEnded, function(input)
-        local pointer = self.Pointer
+        local active = self.ActivePointer
 
-        if not pointer then
+        if not active then
             return
         end
 
-        if pointer.Input == input then
+        if input == active.Input then
             self:_EndPointer()
 
-        elseif pointer.Input.UserInputType == Enum.UserInputType.MouseButton1
+        elseif active.Input.UserInputType == Enum.UserInputType.MouseButton1
             and input.UserInputType == Enum.UserInputType.MouseButton1 then
 
             self:_EndPointer()
@@ -577,84 +514,38 @@ function WindowMethods:_SetupInput()
 end
 
 --============================================================
--- WINDOW DRAGGING
+-- WINDOW CONTROLS
 --============================================================
 
-function WindowMethods:_MakeDraggable(handle)
-    handle.Active = true
-
-    handle.InputBegan:Connect(function(input)
-        if not IsPointer(input) or not self.IsOpen then
-            return
-        end
-
-        local start = input.Position
-        local original = self.MainFrame.Position
-
-        self:_BeginPointer(input, function(movement)
-            local delta = movement.Position - start
-
-            local area = self.Root.AbsoluteSize
-            local size = self.MainFrame.AbsoluteSize
-
-            local x = original.X.Scale * area.X
-                + original.X.Offset
-                + delta.X
-
-            local y = original.Y.Scale * area.Y
-                + original.Y.Offset
-                + delta.Y
-
-            local halfX = math.min(size.X / 2, area.X / 2)
-            local halfY = math.min(size.Y / 2, area.Y / 2)
-
-            x = math.clamp(x, halfX, area.X - halfX)
-            y = math.clamp(y, halfY, area.Y - halfY)
-
-            self.MainFrame.Position = Offset(x, y)
-        end)
-    end)
-end
-
---============================================================
--- WINDOW VISIBILITY
---============================================================
-
-function WindowMethods:SetVisible(visible)
+function Window:SetVisible(value)
     if self.Destroyed then
         return
     end
 
-    visible = not not visible
+    value = not not value
 
-    if self.IsOpen == visible then
+    if self.IsOpen == value then
         return
     end
 
-    self.IsOpen = visible
+    self.IsOpen = value
     self:_EndPointer()
 
-    if self._RefreshMobile then
-        self._RefreshMobile()
+    if self.MobileButton then
+        self.MobileButton.Text = value
+            and self.MobileOpenText
+            or self.MobileClosedText
     end
 
-    if visible then
+    if value then
         self.MainFrame.Visible = true
 
         Tween(self, self.WindowScale, Motion.Open, {
             Scale = 1
         }, "Visibility")
-
-        Tween(self, self.MainFrame, Motion.Smooth, {
-            GroupTransparency = 0
-        }, "Visibility")
     else
         Tween(self, self.WindowScale, Motion.Close, {
-            Scale = 0.94
-        }, "Visibility")
-
-        Tween(self, self.MainFrame, Motion.Close, {
-            GroupTransparency = 1
+            Scale = 0.9
         }, "Visibility", function()
             if not self.IsOpen then
                 self.MainFrame.Visible = false
@@ -663,28 +554,36 @@ function WindowMethods:SetVisible(visible)
     end
 end
 
-function WindowMethods:Open()
+function Window:Open()
     self:SetVisible(true)
 end
 
-function WindowMethods:Close()
+function Window:Close()
     self:SetVisible(false)
 end
 
-function WindowMethods:Toggle()
+function Window:Hide()
+    self:Close()
+end
+
+function Window:Show()
+    self:Open()
+end
+
+function Window:Toggle()
     self:SetVisible(not self.IsOpen)
 end
 
-function WindowMethods:SetTitle(text)
+function Window:SetTitle(text)
     self.TitleText = tostring(text)
     self.TitleLabel.Text = self.TitleText
 end
 
-function WindowMethods:UpdateBackground(assetInput)
-    local image = FormatAssetId(assetInput)
+function Window:UpdateBackground(value)
+    local image = Asset(value)
 
     if image == "" then
-        image = self.ThemeData.BackgroundImage
+        image = self.ThemeData.Image
     end
 
     self.BgImage.Image = image
@@ -695,9 +594,9 @@ function WindowMethods:UpdateBackground(assetInput)
     }, "Background")
 end
 
-function WindowMethods:SetBackgroundTransparency(value)
+function Window:SetBackgroundTransparency(value)
     self.BackgroundTransparency = math.clamp(
-        tonumber(value) or 0.88,
+        tonumber(value) or 0.9,
         0,
         1
     )
@@ -711,7 +610,7 @@ end
 -- MOBILE BUTTON
 --============================================================
 
-function WindowMethods:CreateMobileButton(options)
+function Window:CreateMobileButton(options)
     options = options or {}
 
     if self.MobileButton then
@@ -722,90 +621,76 @@ function WindowMethods:CreateMobileButton(options)
     local theme = self.ThemeData
 
     local size = math.clamp(
-        tonumber(options.Size) or 48,
-        36,
+        tonumber(options.Size) or 50,
+        40,
         100
     )
 
+    local icon = Asset(options.Icon)
+
+    self.MobileOpenText = options.OpenText
+        or options.Text
+        or "A"
+
+    self.MobileClosedText = options.ClosedText
+        or options.Text
+        or "A"
+
+    if icon ~= "" then
+        self.MobileOpenText = ""
+        self.MobileClosedText = ""
+    end
+
     local mobile = Button(self.ScreenGui, {
-        Name = "AreumMobileButton",
+        Name = "AreumMobile",
 
         AnchorPoint = Vector2.new(0, 0.5),
-
-        Position = options.Position
-            or UDim2.new(0, 15, 0.5, 0),
-
+        Position = options.Position or UDim2.new(0, 15, 0.5, 0),
         Size = Offset(size, size),
 
-        BackgroundColor3 = theme.Sidebar,
-        BackgroundTransparency = 0.05,
+        BackgroundColor3 = theme.Row,
+
+        Text = self.IsOpen
+            and self.MobileOpenText
+            or self.MobileClosedText,
+
+        TextColor3 = WHITE,
+        TextSize = 19,
+        Font = BOLD,
 
         ZIndex = 100
     })
 
     Corner(mobile, options.Radius or 13)
+    Stroke(mobile, theme.Accent, 0.05)
 
-    local border = Stroke(mobile, theme.Accent, 0.25)
-
-    local scale = Create("UIScale", {
+    local buttonScale = New("UIScale", {
         Scale = 1
     }, mobile)
 
-    local iconId = FormatAssetId(options.Icon)
-
-    if iconId ~= "" then
-        Create("ImageLabel", {
+    if icon ~= "" then
+        New("ImageLabel", {
             Name = "Icon",
 
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = Scale(0.5, 0.5),
-            Size = Scale(0.62, 0.62),
+            Size = Scale(0.65, 0.65),
 
             BackgroundTransparency = 1,
 
-            Image = iconId,
+            Image = icon,
             ImageColor3 = WHITE,
+
             ScaleType = Enum.ScaleType.Fit,
 
             ZIndex = 101
         }, mobile)
-    else
-        local icon = Label(
-            mobile,
-            options.Text or "A",
-            Scale(1, 1),
-            Offset(0, 0),
-            theme.Accent:Lerp(WHITE, 0.25)
-        )
-
-        icon.Font = BOLD
-        icon.TextSize = math.floor(size * 0.44)
-        icon.TextXAlignment = Enum.TextXAlignment.Center
-        icon.ZIndex = 101
     end
-
-    local indicator = Create("Frame", {
-        AnchorPoint = Vector2.new(0.5, 1),
-
-        Position = Scale(0.5, 0.93),
-        Size = Offset(14, 3),
-
-        BackgroundColor3 = theme.Accent,
-        BorderSizePixel = 0,
-
-        ZIndex = 102
-    }, mobile)
-
-    Corner(indicator, 3)
 
     local moved = false
 
     mobile.InputBegan:Connect(function(input)
-        if not IsPointer(input) then
-            return
-        end
-
-        if self.Pointer then
+        if not Pointer(input) or self.ActivePointer then
             return
         end
 
@@ -814,8 +699,8 @@ function WindowMethods:CreateMobileButton(options)
         local start = input.Position
         local original = mobile.Position
 
-        Tween(self, scale, Motion.Fast, {
-            Scale = 0.9
+        Tween(self, buttonScale, Motion.Fast, {
+            Scale = 0.91
         })
 
         self:_BeginPointer(input, function(movement)
@@ -855,7 +740,7 @@ function WindowMethods:CreateMobileButton(options)
 
             mobile.Position = Offset(x, y)
         end, function()
-            Tween(self, scale, Motion.Normal, {
+            Tween(self, buttonScale, Motion.Normal, {
                 Scale = 1
             })
         end)
@@ -869,298 +754,375 @@ function WindowMethods:CreateMobileButton(options)
 
     self.MobileButton = mobile
 
-    self._RefreshMobile = function()
-        Tween(self, indicator, Motion.Normal, {
-            Size = self.IsOpen
-                and Offset(16, 3)
-                or Offset(6, 3),
-
-            BackgroundTransparency = self.IsOpen
-                and 0
-                or 0.4
-        })
-
-        Tween(self, border, Motion.Normal, {
-            Transparency = self.IsOpen
-                and 0.15
-                or 0.65
-        })
-    end
-
-    self._RefreshMobile()
-
     return mobile
 end
 
 --============================================================
--- WINDOW CREATION
+-- CREATE WINDOW
 --============================================================
 
 function AreumUI:CreateWindow(config)
     config = config or {}
 
-    local window = setmetatable({}, WindowMethods)
+    local self = setmetatable({}, Window)
 
-    window.TitleText = config.Title or "Areum Hub"
+    self.Connections = {}
 
-    window.CurrentThemeName = Themes[config.Theme]
+    self.Tweens = setmetatable({}, {
+        __mode = "k"
+    })
+
+    self.Pages = {}
+    self.Tabs = {}
+    self.TabButtons = {}
+
+    self.Destroyed = false
+    self.IsOpen = false
+
+    self.Animations = config.Animations ~= false
+
+    self.CurrentThemeName = Themes[config.Theme]
         and config.Theme
         or "Violet"
 
-    window.ThemeData = Themes[window.CurrentThemeName]
+    self.ThemeData = Themes[self.CurrentThemeName]
 
-    window.ToggleKey = config.ToggleKey
+    self.TitleText = config.Title or "Areum Hub"
 
-    if window.ToggleKey == nil then
-        window.ToggleKey = Enum.KeyCode.LeftControl
+    self.ToggleKey = config.ToggleKey
+
+    if self.ToggleKey == nil then
+        self.ToggleKey = Enum.KeyCode.LeftControl
     end
 
-    window.Animations = config.Animations ~= false
-
-    window.BackgroundTransparency = math.clamp(
-        tonumber(config.BackgroundTransparency) or 0.88,
+    self.BackgroundTransparency = math.clamp(
+        tonumber(config.BackgroundTransparency) or 0.91,
         0,
         1
     )
 
-    window.Connections = {}
-    window.Pages = {}
-    window.TabButtons = {}
-    window.Tabs = {}
+    local theme = self.ThemeData
 
-    window.Tweens = setmetatable({}, {
-        __mode = "k"
-    })
+    local parent = config.Parent or GetParent()
+    local guiName = config.Name or "AreumHub_Universal"
 
-    window.Destroyed = false
-    window.IsOpen = false
-    window.ActiveTab = nil
-    window.Pointer = nil
+    if config.ReplaceExisting ~= false then
+        local previous = parent:FindFirstChild(guiName)
 
-    local theme = window.ThemeData
+        if previous
+            and previous:IsA("ScreenGui")
+            and previous:GetAttribute("AreumUI") == true then
 
-    -- ScreenGui
+            previous:Destroy()
+        end
+    end
 
-    local gui = Create("ScreenGui", {
-        Name = config.Name or "AreumUI",
+    --========================================================
+    -- SCREEN GUI
+    --========================================================
+
+    local gui = New("ScreenGui", {
+        Name = guiName,
 
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
-        ClipToDeviceSafeArea = false,
 
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         DisplayOrder = config.DisplayOrder or 9999999
-    }, config.Parent or GetParent())
+    }, parent)
 
-    window.ScreenGui = gui
+    gui:SetAttribute("AreumUI", true)
 
-    local root = Create("Frame", {
+    self.ScreenGui = gui
+
+    local root = New("Frame", {
         Name = "Root",
 
         Size = Scale(1, 1),
-        BackgroundTransparency = 1
+
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0
     }, gui)
 
-    window.Root = root
+    self.Root = root
 
-    -- Main window
+    --========================================================
+    -- MAIN WINDOW
+    --========================================================
 
-    local main = Create("CanvasGroup", {
+    local main = New("Frame", {
         Name = "MainFrame",
 
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = Scale(0.5, 0.5),
-        Size = Offset(700, 460),
+        Size = Offset(720, 470),
 
-        BackgroundColor3 = WHITE,
+        BackgroundColor3 = theme.Background,
+
         BorderSizePixel = 0,
+        ClipsDescendants = true,
 
-        GroupTransparency = 1,
-        Visible = false
+        Visible = false,
+        ZIndex = 2
     }, root)
 
-    window.MainFrame = main
+    self.MainFrame = main
 
     Corner(main, 13)
+    Stroke(main, theme.Stroke, 0.1)
 
-    Stroke(
-        main,
-        theme.Accent:Lerp(theme.Stroke, 0.65),
-        0.25
-    )
+    self.WindowScale = New("UIScale", {
+        Scale = 0.9
+    }, main)
 
-    Create("UIGradient", {
+    --========================================================
+    -- INDEPENDENT BACKGROUND LAYER
+    --========================================================
+
+    local background = New("Frame", {
+        Name = "BackgroundLayer",
+
+        Size = Scale(1, 1),
+
+        BackgroundColor3 = RGB(255, 255, 255),
+        BorderSizePixel = 0,
+
+        ZIndex = 1
+    }, main)
+
+    Corner(background, 13)
+
+    New("UIGradient", {
         Color = ColorSequence.new(
-            theme.BackgroundGradient[1],
-            theme.BackgroundGradient[2]
+            theme.Background,
+            theme.Gradient
         ),
 
-        Rotation = 120
-    }, main)
+        Rotation = 125
+    }, background)
 
-    window.WindowScale = Create("UIScale", {
-        Scale = 0.94
-    }, main)
+    local customBackground = Asset(config.CustomBackground)
 
-    -- Background
-
-    local background = FormatAssetId(config.CustomBackground)
-
-    window.BgImage = Create("ImageLabel", {
-        Name = "Background",
+    self.BgImage = New("ImageLabel", {
+        Name = "BackgroundImage",
 
         Size = Scale(1, 1),
 
         BackgroundTransparency = 1,
 
-        Image = background ~= ""
-            and background
-            or theme.BackgroundImage,
+        Image = customBackground ~= ""
+            and customBackground
+            or theme.Image,
 
-        ImageTransparency = window.BackgroundTransparency,
+        ImageColor3 = RGB(255, 255, 255),
+        ImageTransparency = self.BackgroundTransparency,
 
         ScaleType = Enum.ScaleType.Crop,
-        ZIndex = 1
+
+        ZIndex = 2
     }, main)
 
-    Corner(window.BgImage, 13)
+    Corner(self.BgImage, 13)
 
-    -- Topbar
+    --========================================================
+    -- TOPBAR
+    --========================================================
 
-    local topbar = Create("Frame", {
+    local topbar = New("Frame", {
         Name = "Topbar",
 
-        Size = UDim2.new(1, 0, 0, 54),
+        Size = UDim2.new(1, 0, 0, 60),
+
         BackgroundTransparency = 1,
 
-        ZIndex = 3
+        ZIndex = 10
     }, main)
 
-    local dragHandle = Create("Frame", {
+    local dragHandle = New("Frame", {
         Name = "DragHandle",
 
-        Size = UDim2.new(1, -56, 1, 0),
-        BackgroundTransparency = 1
+        Size = UDim2.new(1, -175, 1, 0),
+
+        BackgroundTransparency = 1,
+        Active = true,
+
+        ZIndex = 2
     }, topbar)
 
-    local accent = Create("Frame", {
+    local accent = New("Frame", {
         Name = "Accent",
 
-        Position = Offset(18, 17),
-        Size = Offset(4, 20),
+        Position = Offset(18, 18),
+        Size = Offset(4, 24),
 
         BackgroundColor3 = theme.Accent,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 4
     }, dragHandle)
 
     Corner(accent, 3)
 
     local title = Label(
         dragHandle,
-        window.TitleText,
+        self.TitleText,
         UDim2.new(1, -42, 1, 0),
-        Offset(32, 0)
+        Offset(34, 0),
+        WHITE
     )
 
     title.Font = BOLD
-    title.TextSize = 19
+    title.TextSize = 21
 
-    window.TitleLabel = title
+    self.TitleLabel = title
 
-    local close = Button(topbar, {
-        Name = "Close",
+    -- Hide button
+
+    local hide = Button(topbar, {
+        Name = "Hide",
 
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -12, 0.5, 0),
-        Size = Offset(36, 36),
+        Position = UDim2.new(1, -101, 0.5, 0),
+        Size = Offset(62, 34),
 
         BackgroundColor3 = theme.Row,
 
-        Text = "×",
-        TextSize = 23
+        Text = "Hide",
+        TextColor3 = WHITE,
+        TextSize = 13,
+
+        ZIndex = 6
     })
 
-    Corner(close, 9)
+    Corner(hide, 8)
+    Stroke(hide, theme.Stroke, 0.3)
 
-    Interact(window, close, theme.Row, RGB(175, 48, 64))
+    Hover(self, hide, theme.Row, theme.Hover)
 
-    close.Activated:Connect(function()
-        window:Close()
+    hide.Activated:Connect(function()
+        self:Hide()
     end)
 
-    Create("Frame", {
+    -- Unload button
+
+    local unload = Button(topbar, {
+        Name = "Unload",
+
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -14, 0.5, 0),
+        Size = Offset(79, 34),
+
+        BackgroundColor3 = RGB(75, 35, 46),
+
+        Text = "Unload",
+        TextColor3 = RGB(255, 166, 178),
+        TextSize = 13,
+
+        ZIndex = 6
+    })
+
+    Corner(unload, 8)
+    Stroke(unload, RGB(149, 65, 81), 0.35)
+
+    Hover(
+        self,
+        unload,
+        RGB(75, 35, 46),
+        RGB(133, 47, 65)
+    )
+
+    unload.Activated:Connect(function()
+        self:Destroy()
+    end)
+
+    self.HideButton = hide
+    self.UnloadButton = unload
+
+    New("Frame", {
         Name = "Separator",
 
-        Position = Offset(14, 53),
-        Size = UDim2.new(1, -28, 0, 1),
+        Position = Offset(15, 59),
+        Size = UDim2.new(1, -30, 0, 1),
 
-        BackgroundColor3 = WHITE,
-        BackgroundTransparency = 0.92,
+        BackgroundColor3 = theme.Stroke,
+        BackgroundTransparency = 0.25,
 
         BorderSizePixel = 0,
-        ZIndex = 3
-    }, main)
 
-    -- Sidebar
+        ZIndex = 5
+    }, topbar)
 
-    local sidebar = Create("Frame", {
+    --========================================================
+    -- SIDEBAR
+    --========================================================
+
+    local sidebar = New("Frame", {
         Name = "Sidebar",
 
-        Position = Offset(12, 65),
-        Size = UDim2.new(0, 166, 1, -77),
+        Position = Offset(14, 72),
+        Size = UDim2.new(0, 168, 1, -86),
 
         BackgroundColor3 = theme.Sidebar,
-        BackgroundTransparency = 0.12,
+        BackgroundTransparency = 0.03,
 
         BorderSizePixel = 0,
-        ZIndex = 2
+
+        ZIndex = 4
     }, main)
 
     Corner(sidebar, 10)
+    Stroke(sidebar, theme.Stroke, 0.55)
 
-    window.Sidebar = sidebar
+    self.Sidebar = sidebar
 
-    local tabs = Create("ScrollingFrame", {
-        Name = "Tabs",
+    local tabs = New("ScrollingFrame", {
+        Name = "TabContainer",
 
-        Position = Offset(7, 7),
-        Size = UDim2.new(1, -14, 1, -14),
+        Position = Offset(8, 8),
+        Size = UDim2.new(1, -16, 1, -16),
 
         BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-
-        ScrollBarThickness = 2,
-        ScrollBarImageColor3 = theme.Accent,
 
         CanvasSize = Offset(0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
 
-        ScrollingDirection = Enum.ScrollingDirection.Y
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = theme.Accent,
+
+        BorderSizePixel = 0,
+
+        ZIndex = 4
     }, sidebar)
 
-    window.TabContainer = tabs
+    self.TabContainer = tabs
 
-    local tabLayout = Layout(tabs, 5)
+    local tabLayout = Layout(tabs, 6)
 
-    -- Content
+    --========================================================
+    -- CONTENT
+    --========================================================
 
-    local content = Create("Frame", {
+    local content = New("Frame", {
         Name = "Content",
 
-        Position = Offset(190, 65),
-        Size = UDim2.new(1, -202, 1, -77),
+        Position = Offset(194, 72),
+        Size = UDim2.new(1, -208, 1, -86),
 
         BackgroundTransparency = 1,
         ClipsDescendants = true,
 
-        ZIndex = 2
+        ZIndex = 4
     }, main)
 
-    window.ContentFrame = content
+    self.ContentFrame = content
 
-    -- Responsive layout
+    --========================================================
+    -- RESPONSIVE SIZING
+    --========================================================
 
-    local requestedSize = config.Size or Vector2.new(700, 460)
+    local requestedSize = config.Size or Vector2.new(720, 470)
 
     local function Resize()
         local area = root.AbsoluteSize
@@ -1169,7 +1131,7 @@ function AreumUI:CreateWindow(config)
             return
         end
 
-        window:_EndPointer()
+        self:_EndPointer()
 
         local width = math.min(
             requestedSize.X,
@@ -1184,59 +1146,58 @@ function AreumUI:CreateWindow(config)
         main.Size = Offset(width, height)
         main.Position = Scale(0.5, 0.5)
 
-        local compact = width < 550
+        self.Compact = width < 550
 
-        window.Compact = compact
+        if self.Compact then
+            title.TextSize = 17
 
-        if compact then
-            sidebar.Position = Offset(10, 61)
-            sidebar.Size = UDim2.new(1, -20, 0, 54)
+            sidebar.Position = Offset(10, 68)
+            sidebar.Size = UDim2.new(1, -20, 0, 58)
 
             tabs.ScrollingDirection = Enum.ScrollingDirection.X
             tabs.AutomaticCanvasSize = Enum.AutomaticSize.X
 
             tabLayout.FillDirection = Enum.FillDirection.Horizontal
 
-            content.Position = Offset(10, 124)
-            content.Size = UDim2.new(1, -20, 1, -134)
+            content.Position = Offset(10, 135)
+            content.Size = UDim2.new(1, -20, 1, -145)
         else
-            sidebar.Position = Offset(12, 65)
-            sidebar.Size = UDim2.new(0, 166, 1, -77)
+            title.TextSize = 21
+
+            sidebar.Position = Offset(14, 72)
+            sidebar.Size = UDim2.new(0, 168, 1, -86)
 
             tabs.ScrollingDirection = Enum.ScrollingDirection.Y
             tabs.AutomaticCanvasSize = Enum.AutomaticSize.Y
 
             tabLayout.FillDirection = Enum.FillDirection.Vertical
 
-            content.Position = Offset(190, 65)
-            content.Size = UDim2.new(1, -202, 1, -77)
+            content.Position = Offset(194, 72)
+            content.Size = UDim2.new(1, -208, 1, -86)
         end
 
         tabs.CanvasPosition = Vector2.zero
 
-        for _, button in pairs(window.TabButtons) do
-            button.Size = compact
-                and Offset(130, 40)
-                or UDim2.new(1, -3, 0, 42)
+        for _, button in pairs(self.TabButtons) do
+            button.Size = self.Compact
+                and Offset(128, 42)
+                or UDim2.new(1, -3, 0, 44)
         end
 
-        if window.MobileButton then
-            local mobile = window.MobileButton
-
-            local position = mobile.AbsolutePosition
-                - root.AbsolutePosition
-
+        if self.MobileButton then
+            local mobile = self.MobileButton
             local size = mobile.AbsoluteSize
+            local pos = mobile.AbsolutePosition - root.AbsolutePosition
 
             mobile.Position = Offset(
                 math.clamp(
-                    position.X,
+                    pos.X,
                     0,
                     math.max(0, area.X - size.X)
                 ),
 
                 math.clamp(
-                    position.Y + size.Y / 2,
+                    pos.Y + size.Y / 2,
                     size.Y / 2,
                     math.max(size.Y / 2, area.Y - size.Y / 2)
                 )
@@ -1244,64 +1205,100 @@ function AreumUI:CreateWindow(config)
         end
     end
 
-    window:_Connect(
+    self:_Connect(
         root:GetPropertyChangedSignal("AbsoluteSize"),
         Resize
     )
 
     Resize()
 
-    window:_SetupInput()
+    --========================================================
+    -- DRAGGING
+    --========================================================
 
     if config.Draggable ~= false then
-        window:_MakeDraggable(dragHandle)
+        dragHandle.InputBegan:Connect(function(input)
+            if not Pointer(input) or not self.IsOpen then
+                return
+            end
+
+            local start = input.Position
+            local original = main.Position
+
+            self:_BeginPointer(input, function(movement)
+                local delta = movement.Position - start
+
+                local area = root.AbsoluteSize
+                local size = main.AbsoluteSize
+
+                local x = original.X.Scale * area.X
+                    + original.X.Offset
+                    + delta.X
+
+                local y = original.Y.Scale * area.Y
+                    + original.Y.Offset
+                    + delta.Y
+
+                local halfX = math.min(size.X / 2, area.X / 2)
+                local halfY = math.min(size.Y / 2, area.Y / 2)
+
+                x = math.clamp(x, halfX, area.X - halfX)
+                y = math.clamp(y, halfY, area.Y - halfY)
+
+                main.Position = Offset(x, y)
+            end)
+        end)
     end
 
-    -- Mobile configuration
+    --========================================================
+    -- INITIALIZE
+    --========================================================
 
-    local mobileConfig = config.MobileButton
+    self:_SetupInput()
 
-    if mobileConfig == true then
-        mobileConfig = {}
+    local mobile = config.MobileButton
+
+    if mobile == true then
+        mobile = {}
     end
 
-    if typeof(mobileConfig) == "table"
-        and mobileConfig.Enabled ~= false
-        and (UIS.TouchEnabled or mobileConfig.MobileOnly == false) then
+    if typeof(mobile) == "table"
+        and mobile.Enabled ~= false
+        and (UIS.TouchEnabled or mobile.MobileOnly == false) then
 
-        window:CreateMobileButton(mobileConfig)
+        self:CreateMobileButton(mobile)
     end
 
-    window:_Connect(gui.Destroying, function()
-        window:Destroy(true)
+    self:_Connect(gui.Destroying, function()
+        self:Destroy(true)
     end)
 
     if config.StartOpen ~= false then
-        window:Open()
+        self:Open()
     end
 
-    return window
+    return self
 end
 
 --============================================================
--- TAB SYSTEM
+-- CREATE TAB
 --============================================================
 
-function WindowMethods:CreateTab(name, iconAssetId)
+function Window:CreateTab(name, iconAssetId)
     name = tostring(name or "Tab")
 
     if self.Tabs[name] then
         return self.Tabs[name]
     end
 
-    local tab = setmetatable({}, TabMethods)
+    local tab = setmetatable({}, Tab)
 
     tab.Name = name
     tab.Window = self
 
     local theme = self.ThemeData
 
-    local page = Create("ScrollingFrame", {
+    local page = New("ScrollingFrame", {
         Name = name,
 
         Size = Scale(1, 1),
@@ -1312,51 +1309,54 @@ function WindowMethods:CreateTab(name, iconAssetId)
         CanvasSize = Offset(0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
 
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = theme.Accent,
-        ScrollBarImageTransparency = 0.25,
-
         ScrollingDirection = Enum.ScrollingDirection.Y,
 
-        Visible = false
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = theme.Accent,
+        ScrollBarImageTransparency = 0.15,
+
+        Visible = false,
+
+        ZIndex = 4
     }, self.ContentFrame)
 
     Padding(page, 5, 4)
-    Layout(page, 8)
+    Layout(page, 9)
 
     tab.Page = page
 
     local button = Button(self.TabContainer, {
         Name = name,
 
-        BackgroundColor3 = theme.Accent,
-        BackgroundTransparency = 1,
-
         Size = self.Compact
-            and Offset(130, 40)
-            or UDim2.new(1, -3, 0, 42)
+            and Offset(128, 42)
+            or UDim2.new(1, -3, 0, 44),
+
+        BackgroundColor3 = theme.Accent,
+        BackgroundTransparency = 1
     })
 
     Corner(button, 8)
 
-    local indicator = Create("Frame", {
-        Name = "Indicator",
-
+    local indicator = New("Frame", {
         AnchorPoint = Vector2.new(0, 0.5),
+
         Position = Scale(0, 0.5),
         Size = Offset(3, 0),
 
         BackgroundColor3 = theme.Accent,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 5
     }, button)
 
     Corner(indicator, 3)
 
-    local iconId = FormatAssetId(iconAssetId)
+    local iconId = Asset(iconAssetId)
     local icon
 
     if iconId ~= "" then
-        icon = Create("ImageLabel", {
+        icon = New("ImageLabel", {
             Name = "Icon",
 
             Position = UDim2.new(0, 12, 0.5, -9),
@@ -1365,18 +1365,20 @@ function WindowMethods:CreateTab(name, iconAssetId)
             BackgroundTransparency = 1,
 
             Image = iconId,
-            ImageColor3 = theme.TextMuted
+            ImageColor3 = MUTED,
+
+            ZIndex = 5
         }, button)
     end
 
-    local left = icon and 40 or 14
+    local left = icon and 40 or 15
 
     local text = Label(
         button,
         name,
-        UDim2.new(1, -left - 8, 1, 0),
+        UDim2.new(1, -left - 6, 1, 0),
         Offset(left, 0),
-        theme.TextMuted
+        MUTED
     )
 
     tab.Button = button
@@ -1387,7 +1389,7 @@ function WindowMethods:CreateTab(name, iconAssetId)
     button.MouseEnter:Connect(function()
         if self.ActiveTab ~= name then
             Tween(self, button, Motion.Fast, {
-                BackgroundTransparency = 0.92
+                BackgroundTransparency = 0.88
             }, "Selection")
         end
     end)
@@ -1404,9 +1406,9 @@ function WindowMethods:CreateTab(name, iconAssetId)
         self:SelectTab(name)
     end)
 
+    self.Tabs[name] = tab
     self.Pages[name] = page
     self.TabButtons[name] = button
-    self.Tabs[name] = tab
 
     if not self.ActiveTab then
         self:SelectTab(name)
@@ -1415,7 +1417,7 @@ function WindowMethods:CreateTab(name, iconAssetId)
     return tab
 end
 
-function WindowMethods:SelectTab(name)
+function Window:SelectTab(name)
     local selected = self.Tabs[name]
 
     if not selected or self.ActiveTab == name then
@@ -1425,28 +1427,23 @@ function WindowMethods:SelectTab(name)
     self:_EndPointer()
 
     local previous = self.Tabs[self.ActiveTab]
-    local theme = self.ThemeData
 
     local function Style(tab, active)
-        local color = active
-            and theme.Accent:Lerp(WHITE, 0.35)
-            or theme.TextMuted
-
         Tween(self, tab.Button, Motion.Normal, {
-            BackgroundTransparency = active and 0.8 or 1
+            BackgroundTransparency = active and 0.76 or 1
         }, "Selection")
 
-        Tween(self, tab.Indicator, Motion.Smooth, {
-            Size = Offset(3, active and 21 or 0)
+        Tween(self, tab.Label, Motion.Normal, {
+            TextColor3 = active and WHITE or MUTED
         })
 
-        Tween(self, tab.Label, Motion.Normal, {
-            TextColor3 = color
+        Tween(self, tab.Indicator, Motion.Smooth, {
+            Size = Offset(3, active and 24 or 0)
         })
 
         if tab.Icon then
             Tween(self, tab.Icon, Motion.Normal, {
-                ImageColor3 = color
+                ImageColor3 = active and WHITE or MUTED
             })
         end
     end
@@ -1458,7 +1455,7 @@ function WindowMethods:SelectTab(name)
 
     self.ActiveTab = name
 
-    selected.Page.Position = Offset(14, 0)
+    selected.Page.Position = Offset(12, 0)
     selected.Page.Visible = true
 
     Tween(self, selected.Page, Motion.Smooth, {
@@ -1469,22 +1466,24 @@ function WindowMethods:SelectTab(name)
 end
 
 --============================================================
--- SHARED COMPONENT ROW
+-- COMPONENT ROW
 --============================================================
 
-function TabMethods:_Row(height, interactive)
+function Tab:_Row(height, interactive)
     local window = self.Window
     local theme = window.ThemeData
 
     local properties = {
-        Name = "Row",
+        Name = "Component",
 
-        Size = UDim2.new(1, -4, 0, height),
+        Size = UDim2.new(1, -5, 0, height),
 
         BackgroundColor3 = theme.Row,
-        BackgroundTransparency = 0.08,
+        BackgroundTransparency = 0.02,
 
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 4
     }
 
     local row
@@ -1492,18 +1491,13 @@ function TabMethods:_Row(height, interactive)
     if interactive then
         row = Button(self.Page, properties)
 
-        Interact(
-            window,
-            row,
-            theme.Row,
-            theme.Row:Lerp(theme.Accent, 0.12)
-        )
+        Hover(window, row, theme.Row, theme.Hover)
     else
-        row = Create("Frame", properties, self.Page)
+        row = New("Frame", properties, self.Page)
     end
 
     Corner(row, 9)
-    Stroke(row, theme.Stroke, 0.35)
+    Stroke(row, theme.Stroke, 0.45)
 
     return row
 end
@@ -1512,30 +1506,110 @@ end
 -- SECTION
 --============================================================
 
-function TabMethods:CreateSection(titleText)
+function Tab:CreateSection(text)
     local theme = self.Window.ThemeData
 
     local section = Label(
         self.Page,
-        titleText or "Section",
+        text or "Section",
         UDim2.new(1, -8, 0, 32),
         Offset(0, 0),
-        theme.Accent:Lerp(WHITE, 0.35)
+        theme.Accent:Lerp(WHITE, 0.25)
     )
 
     section.Font = BOLD
-    section.TextSize = 13
+    section.TextSize = 14
 
-    Padding(section, 6, 0)
+    Padding(section, 5, 0)
 
     return section
+end
+
+--============================================================
+-- BUTTON
+--============================================================
+
+function Tab:CreateButton(options)
+    options = options or {}
+
+    local row = self:_Row(50, true)
+
+    Label(
+        row,
+        options.Name or "Button",
+        UDim2.new(1, -65, 1, 0),
+        Offset(16, 0),
+        WHITE
+    )
+
+    local arrow = Label(
+        row,
+        "›",
+        Offset(25, 34),
+        UDim2.new(1, -40, 0.5, -17),
+        self.Window.ThemeData.Accent
+    )
+
+    arrow.TextSize = 26
+    arrow.TextXAlignment = Enum.TextXAlignment.Center
+
+    row.Activated:Connect(function()
+        Callback(options.Callback)
+    end)
+
+    return row
+end
+
+--============================================================
+-- SYSTEM BUTTON
+--============================================================
+
+function Tab:CreateSystemButton(options)
+    options = options or {}
+
+    local window = self.Window
+    local color = options.Color or window.ThemeData.Accent
+
+    local luminance = color.R * 0.299
+        + color.G * 0.587
+        + color.B * 0.114
+
+    local button = Button(self.Page, {
+        Name = "SystemButton",
+
+        Size = UDim2.new(1, -5, 0, 48),
+
+        BackgroundColor3 = color,
+
+        Text = options.Name or "System Action",
+
+        TextColor3 = options.TextColor
+            or (luminance > 0.6 and RGB(20, 20, 25) or WHITE),
+
+        Font = BOLD
+    })
+
+    Corner(button, 9)
+
+    Hover(
+        window,
+        button,
+        color,
+        color:Lerp(WHITE, 0.13)
+    )
+
+    button.Activated:Connect(function()
+        Callback(options.Callback)
+    end)
+
+    return button
 end
 
 --============================================================
 -- TOGGLE
 --============================================================
 
-function TabMethods:CreateToggle(options)
+function Tab:CreateToggle(options)
     options = options or {}
 
     local window = self.Window
@@ -1543,69 +1617,75 @@ function TabMethods:CreateToggle(options)
 
     local state = options.Default == true
 
-    local row = self:_Row(50, true)
+    local row = self:_Row(52, true)
 
     Label(
         row,
         options.Name or "Toggle",
         UDim2.new(1, -90, 1, 0),
-        Offset(15, 0)
+        Offset(16, 0)
     )
 
-    local switch = Create("Frame", {
+    local switch = New("Frame", {
         Name = "Switch",
 
         AnchorPoint = Vector2.new(1, 0.5),
 
-        Position = UDim2.new(1, -15, 0.5, 0),
-        Size = Offset(44, 24),
+        Position = UDim2.new(1, -16, 0.5, 0),
+        Size = Offset(46, 25),
 
-        BackgroundColor3 = RGB(51, 51, 61),
-        BorderSizePixel = 0
+        BackgroundColor3 = state
+            and theme.Accent
+            or RGB(74, 73, 87),
+
+        BorderSizePixel = 0,
+
+        ZIndex = 5
     }, row)
 
     Corner(switch, 20)
 
-    local knob = Create("Frame", {
+    local knob = New("Frame", {
         Name = "Knob",
 
         AnchorPoint = Vector2.new(0.5, 0.5),
 
-        Size = Offset(18, 18),
-        Position = UDim2.new(0, 12, 0.5, 0),
+        Position = state
+            and UDim2.new(1, -12.5, 0.5, 0)
+            or UDim2.new(0, 12.5, 0.5, 0),
+
+        Size = Offset(19, 19),
 
         BackgroundColor3 = WHITE,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 6
     }, switch)
 
     Corner(knob, 20)
-
-    local function Render()
-        Tween(window, switch, Motion.Normal, {
-            BackgroundColor3 = state
-                and theme.Accent
-                or RGB(51, 51, 61)
-        })
-
-        Tween(window, knob, Motion.Normal, {
-            Position = state
-                and UDim2.new(1, -12, 0.5, 0)
-                or UDim2.new(0, 12, 0.5, 0)
-        })
-    end
 
     local control = {}
 
     function control:Set(value, silent)
         value = value == true
 
-        if state == value then
+        if value == state then
             return
         end
 
         state = value
 
-        Render()
+        Tween(window, switch, Motion.Normal, {
+            BackgroundColor3 = state
+                and theme.Accent
+                or RGB(74, 73, 87)
+        })
+
+        Tween(window, knob, Motion.Normal, {
+            Position = state
+                and UDim2.new(1, -12.5, 0.5, 0)
+                or UDim2.new(0, 12.5, 0.5, 0)
+        })
 
         if not silent then
             Callback(options.Callback, state)
@@ -1628,100 +1708,14 @@ function TabMethods:CreateToggle(options)
         control:Toggle()
     end)
 
-    Render()
-
     return control
-end
-
---============================================================
--- BUTTON
---============================================================
-
-function TabMethods:CreateButton(options)
-    options = options or {}
-
-    local theme = self.Window.ThemeData
-
-    local row = self:_Row(48, true)
-
-    Label(
-        row,
-        options.Name or "Button",
-        UDim2.new(1, -62, 1, 0),
-        Offset(15, 0)
-    )
-
-    local arrow = Label(
-        row,
-        "›",
-        Offset(24, 32),
-        UDim2.new(1, -38, 0.5, -16),
-        theme.Accent:Lerp(WHITE, 0.35)
-    )
-
-    arrow.TextSize = 25
-    arrow.TextXAlignment = Enum.TextXAlignment.Center
-
-    row.Activated:Connect(function()
-        Callback(options.Callback)
-    end)
-
-    return row
-end
-
---============================================================
--- SYSTEM BUTTON
---============================================================
-
-function TabMethods:CreateSystemButton(options)
-    options = options or {}
-
-    local window = self.Window
-    local theme = window.ThemeData
-
-    local color = options.Color or theme.Accent
-
-    local button = Button(self.Page, {
-        Name = "SystemButton",
-
-        Size = UDim2.new(1, -4, 0, 46),
-
-        BackgroundColor3 = color,
-
-        Text = options.Name or "System Action",
-
-        Font = BOLD
-    })
-
-    local luminance = color.R * 0.299
-        + color.G * 0.587
-        + color.B * 0.114
-
-    button.TextColor3 = luminance > 0.65
-        and BLACK
-        or WHITE
-
-    Corner(button, 9)
-
-    Interact(
-        window,
-        button,
-        color,
-        color:Lerp(WHITE, 0.12)
-    )
-
-    button.Activated:Connect(function()
-        Callback(options.Callback)
-    end)
-
-    return button
 end
 
 --============================================================
 -- TEXTBOX
 --============================================================
 
-function TabMethods:CreateTextBox(options)
+function Tab:CreateTextBox(options)
     options = options or {}
 
     local window = self.Window
@@ -1733,10 +1727,10 @@ function TabMethods:CreateTextBox(options)
         row,
         options.Name or "TextBox",
         UDim2.new(0.43, -18, 1, 0),
-        Offset(15, 0)
+        Offset(16, 0)
     )
 
-    local box = Create("TextBox", {
+    local box = New("TextBox", {
         Name = "Input",
 
         AnchorPoint = Vector2.new(1, 0.5),
@@ -1749,25 +1743,27 @@ function TabMethods:CreateTextBox(options)
         Text = tostring(options.Default or ""),
         PlaceholderText = options.Placeholder or "Enter text...",
 
-        PlaceholderColor3 = theme.TextMuted,
         TextColor3 = WHITE,
+        PlaceholderColor3 = MUTED,
 
-        TextSize = 13,
         Font = FONT,
+        TextSize = 13,
 
         ClearTextOnFocus = false,
 
-        TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
 
         BorderSizePixel = 0,
-        ClipsDescendants = true
+        ClipsDescendants = true,
+
+        ZIndex = 5
     }, row)
 
     Corner(box, 7)
     Padding(box, 10, 0)
 
-    local border = Stroke(box, theme.Stroke, 0.3)
+    local border = Stroke(box, theme.Stroke, 0.25)
 
     box.Focused:Connect(function()
         Tween(window, border, Motion.Normal, {
@@ -1779,7 +1775,7 @@ function TabMethods:CreateTextBox(options)
     box.FocusLost:Connect(function(enterPressed)
         Tween(window, border, Motion.Normal, {
             Color = theme.Stroke,
-            Transparency = 0.3
+            Transparency = 0.25
         })
 
         if not options.EnterOnly or enterPressed then
@@ -1794,43 +1790,43 @@ end
 -- SLIDER
 --============================================================
 
-function TabMethods:CreateSlider(options)
+function Tab:CreateSlider(options)
     options = options or {}
 
     local window = self.Window
     local theme = window.ThemeData
     local page = self.Page
 
-    local minimum = tonumber(options.Min) or 0
-    local maximum = tonumber(options.Max) or 100
+    local min = tonumber(options.Min) or 0
+    local max = tonumber(options.Max) or 100
     local step = tonumber(options.Step) or 1
 
-    if maximum < minimum then
-        minimum, maximum = maximum, minimum
+    if max < min then
+        min, max = max, min
     end
 
     if step <= 0 then
         step = 1
     end
 
-    local range = maximum - minimum
+    local range = max - min
     local current
 
-    local row = self:_Row(78, false)
+    local row = self:_Row(80, false)
 
     Label(
         row,
         options.Name or "Slider",
-        UDim2.new(0.7, -15, 0, 36),
-        Offset(15, 2)
+        UDim2.new(0.7, -16, 0, 38),
+        Offset(16, 2)
     )
 
     local valueLabel = Label(
         row,
         "",
-        UDim2.new(0.3, -15, 0, 36),
+        UDim2.new(0.3, -16, 0, 38),
         UDim2.new(0.7, 0, 0, 2),
-        theme.Accent:Lerp(WHITE, 0.35)
+        theme.Accent:Lerp(WHITE, 0.25)
     )
 
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
@@ -1839,74 +1835,75 @@ function TabMethods:CreateSlider(options)
     local hitbox = Button(row, {
         Name = "SliderHitbox",
 
-        Position = Offset(16, 34),
-        Size = UDim2.new(1, -32, 0, 40),
+        Position = Offset(18, 35),
+        Size = UDim2.new(1, -36, 0, 40),
 
-        BackgroundTransparency = 1
+        BackgroundTransparency = 1,
+
+        ZIndex = 5
     })
 
-    local track = Create("Frame", {
-        Name = "Track",
-
+    local track = New("Frame", {
         AnchorPoint = Vector2.new(0, 0.5),
 
         Position = Scale(0, 0.5),
         Size = UDim2.new(1, 0, 0, 6),
 
-        BackgroundColor3 = theme.Row:Lerp(WHITE, 0.14),
+        BackgroundColor3 = RGB(78, 76, 91),
+        BorderSizePixel = 0,
 
-        BorderSizePixel = 0
+        ZIndex = 5
     }, hitbox)
 
     Corner(track, 6)
 
-    local fill = Create("Frame", {
-        Name = "Fill",
-
+    local fill = New("Frame", {
         Size = Scale(0, 1),
 
         BackgroundColor3 = theme.Accent,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 6
     }, track)
 
     Corner(fill, 6)
 
-    local knob = Create("Frame", {
-        Name = "Knob",
-
+    local knob = New("Frame", {
         AnchorPoint = Vector2.new(0.5, 0.5),
 
         Position = Scale(1, 0.5),
-        Size = Offset(15, 15),
+        Size = Offset(16, 16),
 
         BackgroundColor3 = WHITE,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+
+        ZIndex = 7
     }, fill)
 
     Corner(knob, 20)
-    Stroke(knob, theme.Accent, 0.15)
+    Stroke(knob, theme.Accent, 0.1)
 
     local control = {}
 
     local function Normalize(value)
-        value = math.clamp(value, minimum, maximum)
+        value = math.clamp(value, min, max)
 
-        if value == maximum then
-            return maximum
+        if value == max then
+            return max
         end
 
-        local rounded = minimum
-            + math.round((value - minimum) / step) * step
+        local rounded = min
+            + math.round((value - min) / step) * step
 
         return math.clamp(
             math.round(rounded * 1000000) / 1000000,
-            minimum,
-            maximum
+            min,
+            max
         )
     end
 
     function control:Set(value, silent, instant)
-        value = Normalize(tonumber(value) or minimum)
+        value = Normalize(tonumber(value) or min)
 
         if current == value then
             return
@@ -1915,7 +1912,7 @@ function TabMethods:CreateSlider(options)
         current = value
 
         local ratio = range > 0
-            and (current - minimum) / range
+            and (current - min) / range
             or 0
 
         valueLabel.Text = tostring(current)
@@ -1946,14 +1943,14 @@ function TabMethods:CreateSlider(options)
             return
         end
 
-        local ratio = math.clamp(
+        local percentage = math.clamp(
             (input.Position.X - track.AbsolutePosition.X) / width,
             0,
             1
         )
 
         control:Set(
-            minimum + ratio * range,
+            min + percentage * range,
             options.CallbackOnRelease == true,
             true
         )
@@ -1962,7 +1959,7 @@ function TabMethods:CreateSlider(options)
     local dragging = false
 
     hitbox.InputBegan:Connect(function(input)
-        if not IsPointer(input) then
+        if not Pointer(input) then
             return
         end
 
@@ -1977,7 +1974,7 @@ function TabMethods:CreateSlider(options)
                 page.ScrollingEnabled = previousScrolling
 
                 Tween(window, knob, Motion.Normal, {
-                    Size = Offset(15, 15)
+                    Size = Offset(16, 16)
                 })
 
                 if options.CallbackOnRelease then
@@ -1994,7 +1991,7 @@ function TabMethods:CreateSlider(options)
         page.ScrollingEnabled = false
 
         Tween(window, knob, Motion.Fast, {
-            Size = Offset(19, 19)
+            Size = Offset(20, 20)
         })
 
         Update(input)
@@ -2008,7 +2005,7 @@ function TabMethods:CreateSlider(options)
         row:Destroy()
     end
 
-    control:Set(options.Default or minimum, true, true)
+    control:Set(options.Default or min, true, true)
 
     return control
 end
@@ -2017,26 +2014,26 @@ end
 -- INFOBOX
 --============================================================
 
-function TabMethods:CreateInfoBox(options)
+function Tab:CreateInfoBox(options)
     options = options or {}
-
-    local theme = self.Window.ThemeData
 
     local row = self:_Row(0, false)
 
     row.AutomaticSize = Enum.AutomaticSize.Y
 
-    Padding(row, 15, 13)
-    Layout(row, 6)
+    Padding(row, 16, 14)
+    Layout(row, 7)
 
     local title = Label(
         row,
-        options.Name or "Info",
-        UDim2.new(1, 0, 0, 20),
-        Offset(0, 0)
+        options.Name or "Information",
+        UDim2.new(1, 0, 0, 21),
+        Offset(0, 0),
+        WHITE
     )
 
     title.Font = BOLD
+    title.TextSize = 15
     title.LayoutOrder = 1
 
     local description = Label(
@@ -2044,7 +2041,7 @@ function TabMethods:CreateInfoBox(options)
         options.Text or "Information",
         UDim2.new(1, 0, 0, 0),
         Offset(0, 0),
-        theme.TextMuted:Lerp(WHITE, 0.2)
+        RGB(202, 200, 215)
     )
 
     description.TextWrapped = true
@@ -2062,7 +2059,7 @@ end
 -- DROPDOWN
 --============================================================
 
-function TabMethods:CreateDropdown(options)
+function Tab:CreateDropdown(options)
     options = options or {}
 
     local window = self.Window
@@ -2074,22 +2071,25 @@ function TabMethods:CreateDropdown(options)
     local opened = false
     local entries = {}
 
-    local row = self:_Row(52, false)
+    local row = self:_Row(54, false)
 
     row.ClipsDescendants = true
 
     local header = Button(row, {
-        Name = "Header",
+        Name = "DropdownHeader",
 
-        Size = UDim2.new(1, 0, 0, 52),
-        BackgroundTransparency = 1
+        Size = UDim2.new(1, 0, 0, 54),
+
+        BackgroundTransparency = 1,
+
+        ZIndex = 5
     })
 
     Label(
         header,
         options.Name or "Dropdown",
-        UDim2.new(0.48, -15, 1, 0),
-        Offset(15, 0)
+        UDim2.new(0.48, -16, 1, 0),
+        Offset(16, 0)
     )
 
     local badge = Label(
@@ -2097,7 +2097,7 @@ function TabMethods:CreateDropdown(options)
         selected or "Select",
         UDim2.new(0.52, -45, 1, 0),
         UDim2.new(0.48, 0, 0, 0),
-        theme.Accent:Lerp(WHITE, 0.35)
+        theme.Accent:Lerp(WHITE, 0.25)
     )
 
     badge.TextXAlignment = Enum.TextXAlignment.Right
@@ -2105,19 +2105,20 @@ function TabMethods:CreateDropdown(options)
     local arrow = Label(
         header,
         "›",
-        Offset(24, 24),
-        UDim2.new(1, -34, 0.5, -12)
+        Offset(25, 25),
+        UDim2.new(1, -35, 0.5, -12),
+        WHITE
     )
 
     arrow.TextXAlignment = Enum.TextXAlignment.Center
-    arrow.TextSize = 22
+    arrow.TextSize = 23
     arrow.Rotation = 90
 
-    local list = Create("ScrollingFrame", {
-        Name = "Options",
+    local list = New("ScrollingFrame", {
+        Name = "DropdownItems",
 
-        Position = Offset(8, 52),
-        Size = UDim2.new(1, -16, 1, -60),
+        Position = Offset(9, 54),
+        Size = UDim2.new(1, -18, 1, -62),
 
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
@@ -2130,7 +2131,9 @@ function TabMethods:CreateDropdown(options)
 
         ScrollingDirection = Enum.ScrollingDirection.Y,
 
-        Visible = false
+        Visible = false,
+
+        ZIndex = 5
     }, row)
 
     Layout(list, 4)
@@ -2144,11 +2147,11 @@ function TabMethods:CreateDropdown(options)
             local active = entry.Value == selected
 
             Tween(window, entry.Button, Motion.Fast, {
-                BackgroundTransparency = active and 0.8 or 1,
+                BackgroundTransparency = active and 0.72 or 1,
 
                 TextColor3 = active
-                    and theme.Accent:Lerp(WHITE, 0.35)
-                    or theme.TextMuted:Lerp(WHITE, 0.2)
+                    and WHITE
+                    or MUTED
             })
         end
     end
@@ -2162,8 +2165,8 @@ function TabMethods:CreateDropdown(options)
         )
 
         local height = opened
-            and 60 + visibleItems * 40
-            or 52
+            and 62 + visibleItems * 42
+            or 54
 
         if opened then
             list.Visible = true
@@ -2174,7 +2177,7 @@ function TabMethods:CreateDropdown(options)
         })
 
         Tween(window, row, Motion.Smooth, {
-            Size = UDim2.new(1, -4, 0, height)
+            Size = UDim2.new(1, -5, 0, height)
         }, "Dropdown", function()
             list.Visible = opened
         end)
@@ -2211,20 +2214,23 @@ function TabMethods:CreateDropdown(options)
             local itemButton = Button(list, {
                 Name = "Option_" .. index,
 
-                Size = UDim2.new(1, -4, 0, 36),
+                Size = UDim2.new(1, -4, 0, 38),
 
                 BackgroundColor3 = theme.Accent,
                 BackgroundTransparency = 1,
 
                 Text = tostring(item),
+                TextColor3 = MUTED,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
 
-                LayoutOrder = index
+                LayoutOrder = index,
+
+                ZIndex = 6
             })
 
             Corner(itemButton, 6)
-            Padding(itemButton, 10, 0)
+            Padding(itemButton, 12, 0)
 
             table.insert(entries, {
                 Value = item,
@@ -2271,16 +2277,17 @@ function TabMethods:CreateDropdown(options)
 end
 
 --============================================================
--- CLEANUP
+-- DESTROY / UNLOAD
 --============================================================
 
-function WindowMethods:Destroy(fromGui)
+function Window:Destroy(fromGui)
     if self.Destroyed then
         return
     end
 
     self.Destroyed = true
-    self.Pointer = nil
+    self.IsOpen = false
+    self.ActivePointer = nil
 
     for _, connection in ipairs(self.Connections) do
         connection:Disconnect()
@@ -2304,15 +2311,12 @@ function WindowMethods:Destroy(fromGui)
     end
 
     table.clear(self.Pages)
-    table.clear(self.TabButtons)
     table.clear(self.Tabs)
+    table.clear(self.TabButtons)
 
-    self._RefreshMobile = nil
-
-    self.MobileButton = nil
     self.ScreenGui = nil
     self.MainFrame = nil
-
+    self.MobileButton = nil
     self.Root = nil
     self.Sidebar = nil
     self.ContentFrame = nil
@@ -2320,6 +2324,14 @@ function WindowMethods:Destroy(fromGui)
     self.TitleLabel = nil
     self.WindowScale = nil
     self.BgImage = nil
+    self.HideButton = nil
+    self.UnloadButton = nil
+
+    print("[AreumUI] Interface unloaded.")
+end
+
+function Window:Unload()
+    self:Destroy()
 end
 
 --============================================================

@@ -1,24 +1,26 @@
 --[[
-    ============================================================
-                       AREUM HUB LOADER
-                          Version 4.0.1
-    ============================================================
+    ==========================================================
+                         AREUM HUB
+                         Version 4.0.2
+    ==========================================================
 ]]
 
 --============================================================
--- LIBRARY LOADER
+-- LOAD LIBRARY
 --============================================================
 
-local LibraryURL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Areum-UI-Library-V4.lua"
+local URL = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Areum-UI-Library-V4.lua"
+
+local ExpectedVersion = "4.0.2"
 
 local function LoadLibrary()
     print("[AreumUI] Downloading library...")
 
-    local downloadSuccess, source = pcall(function()
-        return game:HttpGet(LibraryURL)
+    local success, source = pcall(function()
+        return game:HttpGet(URL)
     end)
 
-    if not downloadSuccess then
+    if not success then
         error(
             "[AreumUI] Download failed: " .. tostring(source),
             0
@@ -26,7 +28,7 @@ local function LoadLibrary()
     end
 
     if typeof(source) ~= "string" or source == "" then
-        error("[AreumUI] Received empty source.", 0)
+        error("[AreumUI] Empty response.", 0)
     end
 
     if typeof(loadstring) ~= "function" then
@@ -46,9 +48,9 @@ local function LoadLibrary()
         )
     end
 
-    local executionSuccess, library = pcall(compiled)
+    local loaded, library = pcall(compiled)
 
-    if not executionSuccess then
+    if not loaded then
         error(
             "[AreumUI] Initialization failed: "
                 .. tostring(library),
@@ -64,10 +66,17 @@ local function LoadLibrary()
         error("[AreumUI] CreateWindow is missing.", 0)
     end
 
-    print(
-        "[AreumUI] Loaded version "
-            .. tostring(library.Version or "Unknown")
-    )
+    if library.Version ~= ExpectedVersion then
+        error(
+            "[AreumUI] Outdated library. Expected "
+                .. ExpectedVersion
+                .. ", received "
+                .. tostring(library.Version),
+            0
+        )
+    end
+
+    print("[AreumUI] Library loaded:", library.Version)
 
     return library
 end
@@ -75,7 +84,7 @@ end
 local AreumUI = LoadLibrary()
 
 --============================================================
--- WINDOW CONFIGURATION
+-- WINDOW
 --============================================================
 
 local Window = AreumUI:CreateWindow({
@@ -84,7 +93,7 @@ local Window = AreumUI:CreateWindow({
     Title = "Areum Hub",
     Theme = "Violet",
 
-    Size = Vector2.new(700, 460),
+    Size = Vector2.new(720, 470),
 
     ToggleKey = Enum.KeyCode.LeftControl,
 
@@ -92,8 +101,10 @@ local Window = AreumUI:CreateWindow({
     Draggable = true,
     StartOpen = true,
 
+    ReplaceExisting = true,
+
     CustomBackground = "",
-    BackgroundTransparency = 0.88,
+    BackgroundTransparency = 0.91,
 
     DisplayOrder = 9999999,
 
@@ -106,7 +117,7 @@ local Window = AreumUI:CreateWindow({
         Text = "A",
         Icon = "",
 
-        Size = 48,
+        Size = 50,
         Radius = 13,
 
         Position = UDim2.new(0, 15, 0.5, 0)
@@ -132,16 +143,15 @@ Home:CreateSection("Welcome")
 Home:CreateInfoBox({
     Name = "Areum Hub",
 
-    Text = "Welcome to Areum UI Library V4. "
-        .. "Explore the available components, animations "
-        .. "and interface customization options."
+    Text = "Welcome to Areum UI Library. "
+        .. "Explore the available components and customize "
+        .. "your interface using the sidebar."
 })
 
 Home:CreateInfoBox({
     Name = "Library Information",
 
-    Text = "Version: "
-        .. tostring(AreumUI.Version)
+    Text = "Version: " .. AreumUI.Version
         .. "\nDeveloper: Areum"
         .. "\nTheme: Violet"
         .. "\nStatus: Loaded"
@@ -166,7 +176,7 @@ Home:CreateButton({
 })
 
 Home:CreateButton({
-    Name = "Customize Interface",
+    Name = "Customize Appearance",
 
     Callback = function()
         Window:SelectTab("Appearance")
@@ -187,7 +197,7 @@ Home:CreateSystemButton({
 
 General:CreateSection("General Settings")
 
-local FeatureEnabled = General:CreateToggle({
+local Feature = General:CreateToggle({
     Name = "Enable Feature",
     Default = false,
 
@@ -196,12 +206,12 @@ local FeatureEnabled = General:CreateToggle({
     end
 })
 
-local Notifications = General:CreateToggle({
-    Name = "Notifications",
+local Effects = General:CreateToggle({
+    Name = "Visual Effects",
     Default = true,
 
     Callback = function(Value)
-        print("[General] Notifications:", Value)
+        print("[General] Visual Effects:", Value)
     end
 })
 
@@ -237,25 +247,25 @@ local Mode = General:CreateDropdown({
     end
 })
 
-General:CreateSection("Actions")
+General:CreateSection("Management")
 
 General:CreateButton({
     Name = "Print Current Values",
 
     Callback = function()
-        print("Feature:", FeatureEnabled:Get())
-        print("Notifications:", Notifications:Get())
+        print("Feature:", Feature:Get())
+        print("Effects:", Effects:Get())
         print("Intensity:", Intensity:Get())
         print("Mode:", Mode:Get())
     end
 })
 
 General:CreateSystemButton({
-    Name = "Reset General Settings",
+    Name = "Reset Settings",
 
     Callback = function()
-        FeatureEnabled:Set(false)
-        Notifications:Set(true)
+        Feature:Set(false)
+        Effects:Set(true)
         Intensity:Set(50)
         Mode:Set("Default")
     end
@@ -267,7 +277,7 @@ General:CreateSystemButton({
 
 Components:CreateSection("Basic Components")
 
-local ExampleToggle = Components:CreateToggle({
+local Toggle = Components:CreateToggle({
     Name = "Example Toggle",
 
     Default = false,
@@ -285,13 +295,11 @@ Components:CreateButton({
     end
 })
 
-local ExampleTextBox = Components:CreateTextBox({
+local TextBox = Components:CreateTextBox({
     Name = "Example TextBox",
 
     Placeholder = "Enter text...",
     Default = "",
-
-    EnterOnly = false,
 
     Callback = function(Text)
         print("[TextBox]", Text)
@@ -300,7 +308,7 @@ local ExampleTextBox = Components:CreateTextBox({
 
 Components:CreateSection("Advanced Components")
 
-local ExampleSlider = Components:CreateSlider({
+local Slider = Components:CreateSlider({
     Name = "Example Slider",
 
     Min = 0,
@@ -315,7 +323,7 @@ local ExampleSlider = Components:CreateSlider({
     end
 })
 
-local DecimalSlider = Components:CreateSlider({
+local Decimal = Components:CreateSlider({
     Name = "Decimal Slider",
 
     Min = 0,
@@ -332,7 +340,7 @@ local DecimalSlider = Components:CreateSlider({
     end
 })
 
-local ExampleDropdown = Components:CreateDropdown({
+local Dropdown = Components:CreateDropdown({
     Name = "Example Dropdown",
 
     Items = {
@@ -341,11 +349,11 @@ local ExampleDropdown = Components:CreateDropdown({
         "Option 3",
         "Option 4",
         "Option 5",
-        "Option 6",
-        "Option 7"
+        "Option 6"
     },
 
     Default = "Option 1",
+
     MaxVisible = 4,
 
     Callback = function(Value)
@@ -353,32 +361,13 @@ local ExampleDropdown = Components:CreateDropdown({
     end
 })
 
-Components:CreateInfoBox({
-    Name = "Information",
-
-    Text = "This component automatically adjusts its height "
-        .. "depending on the amount of text provided."
-})
-
-Components:CreateSection("Component Management")
+Components:CreateSection("Component Controls")
 
 Components:CreateButton({
-    Name = "Toggle Example Switch",
+    Name = "Toggle Switch",
 
     Callback = function()
-        ExampleToggle:Toggle()
-    end
-})
-
-Components:CreateButton({
-    Name = "Refresh Dropdown",
-
-    Callback = function()
-        ExampleDropdown:Refresh({
-            "Updated Option 1",
-            "Updated Option 2",
-            "Updated Option 3"
-        })
+        Toggle:Toggle()
     end
 })
 
@@ -386,7 +375,19 @@ Components:CreateButton({
     Name = "Randomize Slider",
 
     Callback = function()
-        ExampleSlider:Set(math.random(0, 100))
+        Slider:Set(math.random(0, 100))
+    end
+})
+
+Components:CreateButton({
+    Name = "Refresh Dropdown",
+
+    Callback = function()
+        Dropdown:Refresh({
+            "Updated Option 1",
+            "Updated Option 2",
+            "Updated Option 3"
+        })
     end
 })
 
@@ -394,23 +395,22 @@ Components:CreateSystemButton({
     Name = "Reset Components",
 
     Callback = function()
-        ExampleToggle:Set(false)
-        ExampleSlider:Set(50)
-        DecimalSlider:Set(1.5)
+        Toggle:Set(false)
+        Slider:Set(50)
+        Decimal:Set(1.5)
 
-        ExampleTextBox.Text = ""
+        TextBox.Text = ""
 
-        ExampleDropdown:Refresh({
+        Dropdown:Refresh({
             "Option 1",
             "Option 2",
             "Option 3",
             "Option 4",
             "Option 5",
-            "Option 6",
-            "Option 7"
+            "Option 6"
         })
 
-        ExampleDropdown:Set("Option 1")
+        Dropdown:Set("Option 1")
     end
 })
 
@@ -418,13 +418,13 @@ Components:CreateSystemButton({
 -- APPEARANCE
 --============================================================
 
-Appearance:CreateSection("Window Customization")
+Appearance:CreateSection("Customization")
 
 Appearance:CreateTextBox({
     Name = "Window Title",
 
-    Placeholder = "Enter title...",
     Default = "Areum Hub",
+    Placeholder = "Enter title...",
 
     Callback = function(Text)
         if Text ~= "" then
@@ -433,22 +433,22 @@ Appearance:CreateTextBox({
     end
 })
 
-local BackgroundInput = Appearance:CreateTextBox({
+local Background = Appearance:CreateTextBox({
     Name = "Background ID",
 
-    Placeholder = "Enter Asset ID...",
+    Placeholder = "Enter asset ID...",
 
     Callback = function(Text)
         Window:UpdateBackground(Text)
     end
 })
 
-local BackgroundSlider = Appearance:CreateSlider({
+local Transparency = Appearance:CreateSlider({
     Name = "Background Transparency",
 
     Min = 0,
     Max = 100,
-    Default = 88,
+    Default = 91,
 
     Step = 1,
     Suffix = "%",
@@ -462,17 +462,18 @@ Appearance:CreateButton({
     Name = "Reset Background",
 
     Callback = function()
-        BackgroundInput.Text = ""
+        Background.Text = ""
 
         Window:UpdateBackground("")
-        BackgroundSlider:Set(88)
+        Transparency:Set(91)
     end
 })
 
 Appearance:CreateSection("Animations")
 
 Appearance:CreateToggle({
-    Name = "UI Animations",
+    Name = "Smooth Animations",
+
     Default = true,
 
     Callback = function(Value)
@@ -483,8 +484,8 @@ Appearance:CreateToggle({
 Appearance:CreateInfoBox({
     Name = "Available Themes",
 
-    Text = "Violet, Ocean, Crimson, Sakura, Xmas, Noise and Void."
-        .. "\nChange the Theme property when creating the window."
+    Text = "Violet, Ocean, Crimson, Sakura, Noise, Void and Xmas."
+        .. "\nTheme selection is configured during window creation."
 })
 
 --============================================================
@@ -494,7 +495,7 @@ Appearance:CreateInfoBox({
 Settings:CreateSection("Interface")
 
 Settings:CreateToggle({
-    Name = "Show Floating Button",
+    Name = "Floating Button",
 
     Default = Window.MobileButton ~= nil,
 
@@ -506,16 +507,18 @@ Settings:CreateToggle({
                 Window:CreateMobileButton({
                     Text = "A",
 
-                    Size = 48,
+                    Size = 50,
                     Radius = 13,
 
-                    Draggable = true,
-
-                    Position = UDim2.new(0, 15, 0.5, 0)
+                    Draggable = true
                 })
             end
         elseif Window.MobileButton then
-            Window.MobileButton.Visible = false
+            if game:GetService("UserInputService").KeyboardEnabled then
+                Window.MobileButton.Visible = false
+            else
+                warn("[AreumUI] Floating button retained for touch access.")
+            end
         end
     end
 })
@@ -537,11 +540,11 @@ Settings:CreateDropdown({
     Callback = function(Value)
         Window.ToggleKey = Enum.KeyCode[Value]
 
-        print("[AreumUI] Toggle key changed:", Value)
+        print("[AreumUI] Toggle key:", Value)
     end
 })
 
-Settings:CreateSection("System")
+Settings:CreateSection("Window Controls")
 
 Settings:CreateButton({
     Name = "Return to Home",
@@ -555,24 +558,31 @@ Settings:CreateButton({
     Name = "Hide Interface",
 
     Callback = function()
-        Window:Close()
+        Window:Hide()
     end
 })
 
+Settings:CreateInfoBox({
+    Name = "Interface Controls",
+
+    Text = "Use Left Control to show or hide the interface "
+        .. "on desktop. Touchscreen users can use the "
+        .. "floating button."
+})
+
 Settings:CreateSystemButton({
-    Name = "Destroy Interface",
+    Name = "Unload Interface",
 
     Color = Color3.fromRGB(180, 45, 60),
 
     Callback = function()
-        Window:Destroy()
-
-        print("[AreumUI] Interface destroyed.")
+        Window:Unload()
     end
 })
 
 --============================================================
--- INITIALIZATION COMPLETE
+-- COMPLETE
 --============================================================
 
-print("[AreumUI] Interface initialized successfully.")
+print("[AreumUI] Successfully initialized.")
+print("[AreumUI] Version:", AreumUI.Version)
