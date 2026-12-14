@@ -300,7 +300,7 @@ local function createSplash()
             })
         else
             local enter = action("Enter", true)
-            local free = action("Use free version", false)
+            local free = action("Use Free Version", false)
             free.Position = dim(0, 20, 1, -114)
             free.Size = dim(1, -40, 0, 42)
             free.BackgroundColor3 = Color3.fromHex("302B42")

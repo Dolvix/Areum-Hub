@@ -4,7 +4,8 @@ local Data = {}
 
 Data.AvailableKeys = {
     {"Admin", 6050294663},
-    {"PLUS-x0dt-9wxq-9ld0", 6050294663}
+    {"PLUS-x0dt-9wxq-9ld0", 6050294663},
+    {"PLUS-04ca-k1fs-0sv4", 6132071143},
 }
 
 Data.BannedIds = {
