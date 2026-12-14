@@ -1,6 +1,48 @@
+--[[
+    ============================================================
+                        AREUM UI LIBRARY
+                          Version 4.0.1
+    ============================================================
+
+    Developer: Areum
+    Language: Luau
+
+    Components:
+        Window
+        Tabs
+        Sections
+        Buttons
+        System Buttons
+        Toggles
+        Sliders
+        Dropdowns
+        TextBoxes
+        InfoBoxes
+        Mobile Button
+
+    ============================================================
+]]
+
 --============================================================
--- CONFIGURATION
+-- LIBRARY INITIALIZATION
 --============================================================
+
+local AreumUI = {}
+AreumUI.Version = "4.0.1"
+
+local WindowMethods = {}
+WindowMethods.__index = WindowMethods
+
+local TabMethods = {}
+TabMethods.__index = TabMethods
+
+--============================================================
+-- SERVICES
+--============================================================
+
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
 
 local RGB = Color3.fromRGB
 local Offset = UDim2.fromOffset
@@ -12,15 +54,138 @@ local BLACK = RGB(0, 0, 0)
 local FONT = Enum.Font.GothamMedium
 local BOLD = Enum.Font.GothamBold
 
+--============================================================
+-- THEMES
+--============================================================
+
+local Themes = {
+    Violet = {
+        BackgroundGradient = {
+            RGB(18, 10, 26),
+            RGB(8, 6, 12)
+        },
+
+        Sidebar = RGB(12, 10, 17),
+        Row = RGB(24, 21, 31),
+        Stroke = RGB(54, 39, 72),
+        Accent = RGB(148, 77, 255),
+        TextMuted = RGB(162, 155, 180),
+
+        BackgroundImage = "rbxassetid://14731252126"
+    },
+
+    Xmas = {
+        BackgroundGradient = {
+            RGB(2, 35, 2),
+            RGB(1, 15, 1)
+        },
+
+        Sidebar = RGB(35, 12, 12),
+        Row = RGB(42, 18, 18),
+        Stroke = RGB(64, 87, 30),
+        Accent = RGB(73, 210, 63),
+        TextMuted = RGB(150, 190, 150),
+
+        BackgroundImage = "rbxassetid://15769220526"
+    },
+
+    Ocean = {
+        BackgroundGradient = {
+            RGB(12, 22, 36),
+            RGB(5, 9, 14)
+        },
+
+        Sidebar = RGB(6, 9, 14),
+        Row = RGB(16, 22, 32),
+        Stroke = RGB(28, 42, 64),
+        Accent = RGB(60, 160, 255),
+        TextMuted = RGB(140, 165, 200),
+
+        BackgroundImage = "rbxassetid://9544622638"
+    },
+
+    Crimson = {
+        BackgroundGradient = {
+            RGB(28, 12, 12),
+            RGB(10, 5, 5)
+        },
+
+        Sidebar = RGB(15, 8, 8),
+        Row = RGB(31, 18, 18),
+        Stroke = RGB(65, 32, 32),
+        Accent = RGB(255, 85, 85),
+        TextMuted = RGB(200, 150, 150),
+
+        BackgroundImage = "rbxassetid://92523071261344"
+    },
+
+    Noise = {
+        BackgroundGradient = {
+            RGB(65, 65, 65),
+            RGB(24, 24, 24)
+        },
+
+        Sidebar = RGB(22, 22, 22),
+        Row = RGB(43, 43, 43),
+        Stroke = RGB(65, 65, 65),
+        Accent = RGB(210, 210, 210),
+        TextMuted = RGB(165, 165, 165),
+
+        BackgroundImage = "rbxassetid://79071105946443"
+    },
+
+    Sakura = {
+        BackgroundGradient = {
+            RGB(45, 22, 40),
+            RGB(20, 10, 19)
+        },
+
+        Sidebar = RGB(30, 15, 27),
+        Row = RGB(48, 25, 43),
+        Stroke = RGB(83, 43, 70),
+        Accent = RGB(255, 155, 217),
+        TextMuted = RGB(200, 155, 185),
+
+        BackgroundImage = "rbxassetid://17070917034"
+    },
+
+    Void = {
+        BackgroundGradient = {
+            RGB(17, 17, 17),
+            RGB(0, 0, 0)
+        },
+
+        Sidebar = RGB(8, 8, 8),
+        Row = RGB(18, 18, 18),
+        Stroke = RGB(35, 35, 35),
+        Accent = RGB(255, 255, 255),
+        TextMuted = RGB(168, 168, 168),
+
+        BackgroundImage = "rbxassetid://128985227018816"
+    }
+}
+
+AreumUI.Themes = Themes
+
+--============================================================
+-- ANIMATION PRESETS
+--============================================================
+
 local Motion = {
-    Fast = TweenInfo.new(
-        0.13,
+    Instant = TweenInfo.new(
+        0.1,
         Enum.EasingStyle.Quad,
         Enum.EasingDirection.Out
     ),
 
+    Fast = TweenInfo.new(
+        0.15,
+        Enum.EasingStyle.Quart,
+        Enum.EasingDirection.Out
+    ),
+
     Normal = TweenInfo.new(
-        0.22,
+        0.24,
         Enum.EasingStyle.Quart,
         Enum.EasingDirection.Out
     ),
@@ -32,7 +197,7 @@ local Motion = {
     ),
 
     Open = TweenInfo.new(
-        0.38,
+        0.4,
         Enum.EasingStyle.Quint,
         Enum.EasingDirection.Out
     ),
@@ -41,17 +206,11 @@ local Motion = {
         0.22,
         Enum.EasingStyle.Quart,
         Enum.EasingDirection.In
-    ),
-
-    Switch = TweenInfo.new(
-        0.24,
-        Enum.EasingStyle.Quint,
-        Enum.EasingDirection.Out
-    ),
+    )
 }
 
 --============================================================
--- UTILITIES
+-- UTILITY FUNCTIONS
 --============================================================
 
 local function Create(className, properties, parent)
@@ -76,7 +235,7 @@ local function Stroke(parent, color, transparency)
     return Create("UIStroke", {
         Color = color,
         Thickness = 1,
-        Transparency = transparency or 0.45,
+        Transparency = transparency or 0.5,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     }, parent)
 end
@@ -95,6 +254,37 @@ local function Layout(parent, spacing)
         Padding = UDim.new(0, spacing or 8),
         SortOrder = Enum.SortOrder.LayoutOrder
     }, parent)
+end
+
+local function Label(parent, text, size, position, color)
+    return Create("TextLabel", {
+        BackgroundTransparency = 1,
+
+        Text = tostring(text or ""),
+        TextColor3 = color or WHITE,
+        TextSize = 14,
+        Font = FONT,
+
+        Size = size,
+        Position = position,
+
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    }, parent)
+end
+
+local function Button(parent, properties)
+    properties = properties or {}
+
+    properties.AutoButtonColor = false
+    properties.BorderSizePixel = 0
+
+    properties.Text = properties.Text or ""
+    properties.TextSize = properties.TextSize or 14
+    properties.TextColor3 = properties.TextColor3 or WHITE
+    properties.Font = properties.Font or FONT
+
+    return Create("TextButton", properties, parent)
 end
 
 local function FormatAssetId(value)
@@ -119,7 +309,11 @@ local function FormatAssetId(value)
         or input:match("/asset/(%d+)")
         or input:match("/catalog/(%d+)")
 
-    return id and "rbxassetid://" .. id or ""
+    if id then
+        return "rbxassetid://" .. id
+    end
+
+    return ""
 end
 
 local function Callback(callback, ...)
@@ -141,60 +335,53 @@ local function IsPointer(input)
         or input.UserInputType == Enum.UserInputType.Touch
 end
 
-local function Label(parent, text, size, position, color)
-    return Create("TextLabel", {
-        BackgroundTransparency = 1,
-        Size = size,
-        Position = position,
-        Text = tostring(text),
-        TextColor3 = color or WHITE,
-        Font = FONT,
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd
-    }, parent)
-end
+local function GetParent()
+    local success, result = pcall(function()
+        if typeof(gethui) == "function" then
+            return gethui()
+        end
 
-local function Button(parent, properties)
-    properties = properties or {}
+        return nil
+    end)
 
-    properties.AutoButtonColor = false
-    properties.BorderSizePixel = 0
-    properties.Text = properties.Text or ""
-    properties.Font = properties.Font or FONT
-    properties.TextSize = properties.TextSize or 14
-    properties.TextColor3 = properties.TextColor3 or WHITE
+    if success and typeof(result) == "Instance" then
+        return result
+    end
 
-    return Create("TextButton", properties, parent)
+    return CoreGui
 end
 
 --============================================================
 -- TWEEN CONTROLLER
 --============================================================
 
-function AreumUI:_Tween(object, info, properties, channel, finished)
-    if self.Destroyed then
-        return
-    end
-
-    channel = channel or "Default"
-
-    local registry = self.Tweens[object]
+local function CancelTween(window, object, channel)
+    local registry = window.Tweens[object]
 
     if not registry then
-        registry = {}
-        self.Tweens[object] = registry
+        return
     end
 
     local previous = registry[channel]
 
     if previous then
         registry[channel] = nil
+
         previous:Cancel()
         previous:Destroy()
     end
+end
 
-    if not self.Animations then
+local function Tween(window, object, info, properties, channel, finished)
+    if window.Destroyed or not object then
+        return
+    end
+
+    channel = channel or "Default"
+
+    CancelTween(window, object, channel)
+
+    if not window.Animations then
         for property, value in pairs(properties) do
             object[property] = value
         end
@@ -206,7 +393,18 @@ function AreumUI:_Tween(object, info, properties, channel, finished)
         return
     end
 
-    local tween = TweenService:Create(object, info, properties)
+    local registry = window.Tweens[object]
+
+    if not registry then
+        registry = {}
+        window.Tweens[object] = registry
+    end
+
+    local tween = TweenService:Create(
+        object,
+        info,
+        properties
+    )
 
     registry[channel] = tween
 
@@ -219,7 +417,7 @@ function AreumUI:_Tween(object, info, properties, channel, finished)
         tween:Destroy()
 
         if state == Enum.PlaybackState.Completed
-            and not self.Destroyed
+            and not window.Destroyed
             and finished then
 
             finished()
@@ -231,7 +429,11 @@ function AreumUI:_Tween(object, info, properties, channel, finished)
     return tween
 end
 
-function AreumUI:_Connect(signal, callback)
+--============================================================
+-- CONNECTION MANAGEMENT
+--============================================================
+
+function WindowMethods:_Connect(signal, callback)
     local connection = signal:Connect(callback)
 
     table.insert(self.Connections, connection)
@@ -240,51 +442,51 @@ function AreumUI:_Connect(signal, callback)
 end
 
 --============================================================
--- INTERACTION EFFECTS
+-- BUTTON INTERACTIONS
 --============================================================
 
-function AreumUI:_Interact(button, baseColor, hoverColor)
-    local hovered = false
-    local pressed = false
+local function Interact(window, button, baseColor, hoverColor)
+    local hovering = false
+    local pressing = false
 
     local function Refresh()
-        local target = baseColor
+        local color = baseColor
 
-        if pressed then
-            target = hoverColor:Lerp(WHITE, 0.08)
-        elseif hovered then
-            target = hoverColor
+        if pressing then
+            color = hoverColor:Lerp(WHITE, 0.08)
+        elseif hovering then
+            color = hoverColor
         end
 
-        self:_Tween(button, Motion.Fast, {
-            BackgroundColor3 = target
+        Tween(window, button, Motion.Fast, {
+            BackgroundColor3 = color
         }, "Interaction")
     end
 
     button.MouseEnter:Connect(function()
-        hovered = true
+        hovering = true
         Refresh()
     end)
 
     button.MouseLeave:Connect(function()
-        hovered = false
-        pressed = false
+        hovering = false
+        pressing = false
         Refresh()
     end)
 
     button.InputBegan:Connect(function(input)
         if IsPointer(input) then
-            pressed = true
+            pressing = true
             Refresh()
         end
     end)
 
     button.InputEnded:Connect(function(input)
         if IsPointer(input) then
-            pressed = false
+            pressing = false
 
             if input.UserInputType == Enum.UserInputType.Touch then
-                hovered = false
+                hovering = false
             end
 
             Refresh()
@@ -293,10 +495,10 @@ function AreumUI:_Interact(button, baseColor, hoverColor)
 end
 
 --============================================================
--- POINTER CONTROLLER
+-- SHARED INPUT CONTROLLER
 --============================================================
 
-function AreumUI:_BeginPointer(input, update, finish)
+function WindowMethods:_BeginPointer(input, update, finish)
     if self.Pointer or self.Destroyed then
         return false
     end
@@ -310,7 +512,7 @@ function AreumUI:_BeginPointer(input, update, finish)
     return true
 end
 
-function AreumUI:_EndPointer()
+function WindowMethods:_EndPointer()
     local pointer = self.Pointer
 
     self.Pointer = nil
@@ -320,7 +522,7 @@ function AreumUI:_EndPointer()
     end
 end
 
-function AreumUI:_SetupInput()
+function WindowMethods:_SetupInput()
     self:_Connect(UIS.InputChanged, function(input)
         local pointer = self.Pointer
 
@@ -328,10 +530,8 @@ function AreumUI:_SetupInput()
             return
         end
 
-        local original = pointer.Input
-
-        if original.UserInputType == Enum.UserInputType.Touch then
-            if input ~= original then
+        if pointer.Input.UserInputType == Enum.UserInputType.Touch then
+            if pointer.Input ~= input then
                 return
             end
         elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
@@ -348,7 +548,7 @@ function AreumUI:_SetupInput()
             return
         end
 
-        if input == pointer.Input then
+        if pointer.Input == input then
             self:_EndPointer()
 
         elseif pointer.Input.UserInputType == Enum.UserInputType.MouseButton1
@@ -380,7 +580,7 @@ end
 -- WINDOW DRAGGING
 --============================================================
 
-function AreumUI:_MakeDraggable(handle)
+function WindowMethods:_MakeDraggable(handle)
     handle.Active = true
 
     handle.InputBegan:Connect(function(input)
@@ -417,166 +617,10 @@ function AreumUI:_MakeDraggable(handle)
 end
 
 --============================================================
--- MOBILE BUTTON
---============================================================
-
-function AreumUI:CreateMobileButton(options)
-    options = options or {}
-
-    if self.MobileButton then
-        self.MobileButton:Destroy()
-    end
-
-    local theme = self.ThemeData
-
-    local size = math.clamp(options.Size or 48, 36, 90)
-
-    local mobile = Button(self.ScreenGui, {
-        Name = "MobileToggle",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = options.Position or UDim2.new(0, 12, 0.5, 0),
-        Size = Offset(size, size),
-        BackgroundColor3 = theme.Sidebar,
-        BackgroundTransparency = 0.05,
-        ZIndex = 100
-    })
-
-    Corner(mobile, options.Radius or 13)
-
-    local border = Stroke(mobile, theme.Accent, 0.25)
-
-    local buttonScale = Create("UIScale", {
-        Scale = 1
-    }, mobile)
-
-    local iconId = FormatAssetId(options.Icon)
-
-    local icon
-
-    if iconId ~= "" then
-        icon = Create("ImageLabel", {
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = Scale(0.5, 0.5),
-            Size = Scale(0.62, 0.62),
-            BackgroundTransparency = 1,
-            Image = iconId,
-            ImageColor3 = WHITE,
-            ScaleType = Enum.ScaleType.Fit,
-            ZIndex = 101
-        }, mobile)
-    else
-        icon = Label(
-            mobile,
-            options.Text or "A",
-            Scale(1, 1),
-            Offset(0, 0),
-            theme.Accent:Lerp(WHITE, 0.25)
-        )
-
-        icon.Font = BOLD
-        icon.TextSize = math.floor(size * 0.44)
-        icon.TextXAlignment = Enum.TextXAlignment.Center
-        icon.ZIndex = 101
-    end
-
-    local indicator = Create("Frame", {
-        AnchorPoint = Vector2.new(0.5, 1),
-        Position = Scale(0.5, 0.93),
-        Size = Offset(14, 3),
-        BackgroundColor3 = theme.Accent,
-        BorderSizePixel = 0,
-        ZIndex = 102
-    }, mobile)
-
-    Corner(indicator, 3)
-
-    local moved = false
-
-    mobile.InputBegan:Connect(function(input)
-        if not IsPointer(input) then
-            return
-        end
-
-        moved = false
-
-        self:_Tween(buttonScale, Motion.Fast, {
-            Scale = 0.91
-        })
-
-        local start = input.Position
-        local origin = mobile.Position
-
-        local accepted = self:_BeginPointer(input, function(movement)
-            if options.Draggable == false then
-                return
-            end
-
-            local delta = movement.Position - start
-
-            if not moved and delta.Magnitude < 8 then
-                return
-            end
-
-            moved = true
-
-            local area = self.ScreenGui.AbsoluteSize
-
-            local x = origin.X.Scale * area.X
-                + origin.X.Offset
-                + delta.X
-
-            local y = origin.Y.Scale * area.Y
-                + origin.Y.Offset
-                + delta.Y
-
-            x = math.clamp(x, 0, math.max(0, area.X - size))
-            y = math.clamp(y, size / 2, math.max(size / 2, area.Y - size / 2))
-
-            mobile.Position = Offset(x, y)
-        end, function()
-            self:_Tween(buttonScale, Motion.Normal, {
-                Scale = 1
-            })
-        end)
-
-        if not accepted then
-            moved = true
-
-            self:_Tween(buttonScale, Motion.Normal, {
-                Scale = 1
-            })
-        end
-    end)
-
-    mobile.Activated:Connect(function()
-        if not moved then
-            self:Toggle()
-        end
-    end)
-
-    self.MobileButton = mobile
-
-    self._RefreshMobile = function()
-        self:_Tween(indicator, Motion.Normal, {
-            Size = self.IsOpen and Offset(16, 3) or Offset(6, 3),
-            BackgroundTransparency = self.IsOpen and 0 or 0.4
-        })
-
-        self:_Tween(border, Motion.Normal, {
-            Transparency = self.IsOpen and 0.15 or 0.65
-        })
-    end
-
-    self._RefreshMobile()
-
-    return mobile
-end
-
---============================================================
 -- WINDOW VISIBILITY
 --============================================================
 
-function AreumUI:SetVisible(visible)
+function WindowMethods:SetVisible(visible)
     if self.Destroyed then
         return
     end
@@ -597,19 +641,19 @@ function AreumUI:SetVisible(visible)
     if visible then
         self.MainFrame.Visible = true
 
-        self:_Tween(self.WindowScale, Motion.Open, {
+        Tween(self, self.WindowScale, Motion.Open, {
             Scale = 1
         }, "Visibility")
 
-        self:_Tween(self.MainFrame, Motion.Smooth, {
+        Tween(self, self.MainFrame, Motion.Smooth, {
             GroupTransparency = 0
         }, "Visibility")
     else
-        self:_Tween(self.WindowScale, Motion.Close, {
+        Tween(self, self.WindowScale, Motion.Close, {
             Scale = 0.94
         }, "Visibility")
 
-        self:_Tween(self.MainFrame, Motion.Close, {
+        Tween(self, self.MainFrame, Motion.Close, {
             GroupTransparency = 1
         }, "Visibility", function()
             if not self.IsOpen then
@@ -619,19 +663,24 @@ function AreumUI:SetVisible(visible)
     end
 end
 
-function AreumUI:Toggle()
-    self:SetVisible(not self.IsOpen)
-end
-
-function AreumUI:Open()
+function WindowMethods:Open()
     self:SetVisible(true)
 end
 
-function AreumUI:Close()
+function WindowMethods:Close()
     self:SetVisible(false)
 end
 
-function AreumUI:UpdateBackground(assetInput)
+function WindowMethods:Toggle()
+    self:SetVisible(not self.IsOpen)
+end
+
+function WindowMethods:SetTitle(text)
+    self.TitleText = tostring(text)
+    self.TitleLabel.Text = self.TitleText
+end
+
+function WindowMethods:UpdateBackground(assetInput)
     local image = FormatAssetId(assetInput)
 
     if image == "" then
@@ -639,12 +688,208 @@ function AreumUI:UpdateBackground(assetInput)
     end
 
     self.BgImage.Image = image
-
     self.BgImage.ImageTransparency = 1
 
-    self:_Tween(self.BgImage, Motion.Smooth, {
+    Tween(self, self.BgImage, Motion.Smooth, {
         ImageTransparency = self.BackgroundTransparency
     }, "Background")
+end
+
+function WindowMethods:SetBackgroundTransparency(value)
+    self.BackgroundTransparency = math.clamp(
+        tonumber(value) or 0.88,
+        0,
+        1
+    )
+
+    Tween(self, self.BgImage, Motion.Normal, {
+        ImageTransparency = self.BackgroundTransparency
+    }, "Background")
+end
+
+--============================================================
+-- MOBILE BUTTON
+--============================================================
+
+function WindowMethods:CreateMobileButton(options)
+    options = options or {}
+
+    if self.MobileButton then
+        self:_EndPointer()
+        self.MobileButton:Destroy()
+    end
+
+    local theme = self.ThemeData
+
+    local size = math.clamp(
+        tonumber(options.Size) or 48,
+        36,
+        100
+    )
+
+    local mobile = Button(self.ScreenGui, {
+        Name = "AreumMobileButton",
+
+        AnchorPoint = Vector2.new(0, 0.5),
+
+        Position = options.Position
+            or UDim2.new(0, 15, 0.5, 0),
+
+        Size = Offset(size, size),
+
+        BackgroundColor3 = theme.Sidebar,
+        BackgroundTransparency = 0.05,
+
+        ZIndex = 100
+    })
+
+    Corner(mobile, options.Radius or 13)
+
+    local border = Stroke(mobile, theme.Accent, 0.25)
+
+    local scale = Create("UIScale", {
+        Scale = 1
+    }, mobile)
+
+    local iconId = FormatAssetId(options.Icon)
+
+    if iconId ~= "" then
+        Create("ImageLabel", {
+            Name = "Icon",
+
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = Scale(0.5, 0.5),
+            Size = Scale(0.62, 0.62),
+
+            BackgroundTransparency = 1,
+
+            Image = iconId,
+            ImageColor3 = WHITE,
+            ScaleType = Enum.ScaleType.Fit,
+
+            ZIndex = 101
+        }, mobile)
+    else
+        local icon = Label(
+            mobile,
+            options.Text or "A",
+            Scale(1, 1),
+            Offset(0, 0),
+            theme.Accent:Lerp(WHITE, 0.25)
+        )
+
+        icon.Font = BOLD
+        icon.TextSize = math.floor(size * 0.44)
+        icon.TextXAlignment = Enum.TextXAlignment.Center
+        icon.ZIndex = 101
+    end
+
+    local indicator = Create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 1),
+
+        Position = Scale(0.5, 0.93),
+        Size = Offset(14, 3),
+
+        BackgroundColor3 = theme.Accent,
+        BorderSizePixel = 0,
+
+        ZIndex = 102
+    }, mobile)
+
+    Corner(indicator, 3)
+
+    local moved = false
+
+    mobile.InputBegan:Connect(function(input)
+        if not IsPointer(input) then
+            return
+        end
+
+        if self.Pointer then
+            return
+        end
+
+        moved = false
+
+        local start = input.Position
+        local original = mobile.Position
+
+        Tween(self, scale, Motion.Fast, {
+            Scale = 0.9
+        })
+
+        self:_BeginPointer(input, function(movement)
+            if options.Draggable == false then
+                return
+            end
+
+            local delta = movement.Position - start
+
+            if not moved and delta.Magnitude < 8 then
+                return
+            end
+
+            moved = true
+
+            local area = self.Root.AbsoluteSize
+
+            local x = original.X.Scale * area.X
+                + original.X.Offset
+                + delta.X
+
+            local y = original.Y.Scale * area.Y
+                + original.Y.Offset
+                + delta.Y
+
+            x = math.clamp(
+                x,
+                0,
+                math.max(0, area.X - size)
+            )
+
+            y = math.clamp(
+                y,
+                size / 2,
+                math.max(size / 2, area.Y - size / 2)
+            )
+
+            mobile.Position = Offset(x, y)
+        end, function()
+            Tween(self, scale, Motion.Normal, {
+                Scale = 1
+            })
+        end)
+    end)
+
+    mobile.Activated:Connect(function()
+        if not moved then
+            self:Toggle()
+        end
+    end)
+
+    self.MobileButton = mobile
+
+    self._RefreshMobile = function()
+        Tween(self, indicator, Motion.Normal, {
+            Size = self.IsOpen
+                and Offset(16, 3)
+                or Offset(6, 3),
+
+            BackgroundTransparency = self.IsOpen
+                and 0
+                or 0.4
+        })
+
+        Tween(self, border, Motion.Normal, {
+            Transparency = self.IsOpen
+                and 0.15
+                or 0.65
+        })
+    end
+
+    self._RefreshMobile()
+
+    return mobile
 end
 
 --============================================================
@@ -654,11 +899,13 @@ end
 function AreumUI:CreateWindow(config)
     config = config or {}
 
-    local window = setmetatable({}, AreumUI)
+    local window = setmetatable({}, WindowMethods)
 
     window.TitleText = config.Title or "Areum Hub"
+
     window.CurrentThemeName = Themes[config.Theme]
-        and config.Theme or "Violet"
+        and config.Theme
+        or "Violet"
 
     window.ThemeData = Themes[window.CurrentThemeName]
 
@@ -669,8 +916,9 @@ function AreumUI:CreateWindow(config)
     end
 
     window.Animations = config.Animations ~= false
+
     window.BackgroundTransparency = math.clamp(
-        config.BackgroundTransparency or 0.88,
+        tonumber(config.BackgroundTransparency) or 0.88,
         0,
         1
     )
@@ -687,47 +935,46 @@ function AreumUI:CreateWindow(config)
     window.Destroyed = false
     window.IsOpen = false
     window.ActiveTab = nil
+    window.Pointer = nil
 
     local theme = window.ThemeData
 
-    local CoreGui = game:GetService("CoreGui")
-
-    local targetParent = CoreGui
-
-    if typeof(gethui) == "function" then
-        local success, result = pcall(gethui)
-
-        if success and typeof(result) == "Instance" then
-            targetParent = result
-        end
-    end
+    -- ScreenGui
 
     local gui = Create("ScreenGui", {
         Name = config.Name or "AreumUI",
+
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
         ClipToDeviceSafeArea = false,
+
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         DisplayOrder = config.DisplayOrder or 9999999
-    }, targetParent)
+    }, config.Parent or GetParent())
 
     window.ScreenGui = gui
 
     local root = Create("Frame", {
         Name = "Root",
+
         Size = Scale(1, 1),
         BackgroundTransparency = 1
     }, gui)
 
     window.Root = root
 
+    -- Main window
+
     local main = Create("CanvasGroup", {
-        Name = "Window",
+        Name = "MainFrame",
+
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = Scale(0.5, 0.5),
         Size = Offset(700, 460),
+
         BackgroundColor3 = WHITE,
         BorderSizePixel = 0,
+
         GroupTransparency = 1,
         Visible = false
     }, root)
@@ -736,13 +983,18 @@ function AreumUI:CreateWindow(config)
 
     Corner(main, 13)
 
-    Stroke(main, theme.Accent:Lerp(theme.Stroke, 0.65), 0.32)
+    Stroke(
+        main,
+        theme.Accent:Lerp(theme.Stroke, 0.65),
+        0.25
+    )
 
     Create("UIGradient", {
         Color = ColorSequence.new(
             theme.BackgroundGradient[1],
             theme.BackgroundGradient[2]
         ),
+
         Rotation = 120
     }, main)
 
@@ -750,41 +1002,63 @@ function AreumUI:CreateWindow(config)
         Scale = 0.94
     }, main)
 
+    -- Background
+
     local background = FormatAssetId(config.CustomBackground)
 
     window.BgImage = Create("ImageLabel", {
         Name = "Background",
+
         Size = Scale(1, 1),
+
         BackgroundTransparency = 1,
-        Image = background ~= "" and background
+
+        Image = background ~= ""
+            and background
             or theme.BackgroundImage,
+
         ImageTransparency = window.BackgroundTransparency,
+
         ScaleType = Enum.ScaleType.Crop,
         ZIndex = 1
     }, main)
 
     Corner(window.BgImage, 13)
 
+    -- Topbar
+
     local topbar = Create("Frame", {
         Name = "Topbar",
+
         Size = UDim2.new(1, 0, 0, 54),
         BackgroundTransparency = 1,
+
         ZIndex = 3
     }, main)
 
+    local dragHandle = Create("Frame", {
+        Name = "DragHandle",
+
+        Size = UDim2.new(1, -56, 1, 0),
+        BackgroundTransparency = 1
+    }, topbar)
+
     local accent = Create("Frame", {
+        Name = "Accent",
+
         Position = Offset(18, 17),
         Size = Offset(4, 20),
+
         BackgroundColor3 = theme.Accent,
         BorderSizePixel = 0
-    }, topbar)
+    }, dragHandle)
 
     Corner(accent, 3)
 
     local title = Label(
-        topbar,
+        dragHandle,
         window.TitleText,
-        UDim2.new(1, -92, 1, 0),
+        UDim2.new(1, -42, 1, 0),
         Offset(32, 0)
     )
 
@@ -795,38 +1069,49 @@ function AreumUI:CreateWindow(config)
 
     local close = Button(topbar, {
         Name = "Close",
+
         AnchorPoint = Vector2.new(1, 0.5),
         Position = UDim2.new(1, -12, 0.5, 0),
         Size = Offset(36, 36),
+
         BackgroundColor3 = theme.Row,
+
         Text = "×",
-        TextSize = 23,
-        TextColor3 = WHITE
+        TextSize = 23
     })
 
     Corner(close, 9)
 
-    window:_Interact(close, theme.Row, RGB(175, 48, 64))
+    Interact(window, close, theme.Row, RGB(175, 48, 64))
 
     close.Activated:Connect(function()
         window:Close()
     end)
 
     Create("Frame", {
+        Name = "Separator",
+
         Position = Offset(14, 53),
         Size = UDim2.new(1, -28, 0, 1),
+
         BackgroundColor3 = WHITE,
         BackgroundTransparency = 0.92,
+
         BorderSizePixel = 0,
         ZIndex = 3
     }, main)
 
+    -- Sidebar
+
     local sidebar = Create("Frame", {
         Name = "Sidebar",
+
         Position = Offset(12, 65),
         Size = UDim2.new(0, 166, 1, -77),
+
         BackgroundColor3 = theme.Sidebar,
-        BackgroundTransparency = 0.16,
+        BackgroundTransparency = 0.12,
+
         BorderSizePixel = 0,
         ZIndex = 2
     }, main)
@@ -837,14 +1122,19 @@ function AreumUI:CreateWindow(config)
 
     local tabs = Create("ScrollingFrame", {
         Name = "Tabs",
+
         Position = Offset(7, 7),
         Size = UDim2.new(1, -14, 1, -14),
+
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
+
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = theme.Accent,
+
         CanvasSize = Offset(0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
+
         ScrollingDirection = Enum.ScrollingDirection.Y
     }, sidebar)
 
@@ -852,12 +1142,17 @@ function AreumUI:CreateWindow(config)
 
     local tabLayout = Layout(tabs, 5)
 
+    -- Content
+
     local content = Create("Frame", {
         Name = "Content",
+
         Position = Offset(190, 65),
         Size = UDim2.new(1, -202, 1, -77),
+
         BackgroundTransparency = 1,
         ClipsDescendants = true,
+
         ZIndex = 2
     }, main)
 
@@ -874,8 +1169,17 @@ function AreumUI:CreateWindow(config)
             return
         end
 
-        local width = math.min(requestedSize.X, math.max(1, area.X - 24))
-        local height = math.min(requestedSize.Y, math.max(1, area.Y - 24))
+        window:_EndPointer()
+
+        local width = math.min(
+            requestedSize.X,
+            math.max(1, area.X - 24)
+        )
+
+        local height = math.min(
+            requestedSize.Y,
+            math.max(1, area.Y - 24)
+        )
 
         main.Size = Offset(width, height)
         main.Position = Scale(0.5, 0.5)
@@ -918,11 +1222,19 @@ function AreumUI:CreateWindow(config)
 
         if window.MobileButton then
             local mobile = window.MobileButton
-            local position = mobile.AbsolutePosition - root.AbsolutePosition
+
+            local position = mobile.AbsolutePosition
+                - root.AbsolutePosition
+
             local size = mobile.AbsoluteSize
 
             mobile.Position = Offset(
-                math.clamp(position.X, 0, math.max(0, area.X - size.X)),
+                math.clamp(
+                    position.X,
+                    0,
+                    math.max(0, area.X - size.X)
+                ),
+
                 math.clamp(
                     position.Y + size.Y / 2,
                     size.Y / 2,
@@ -942,11 +1254,10 @@ function AreumUI:CreateWindow(config)
     window:_SetupInput()
 
     if config.Draggable ~= false then
-        window:_MakeDraggable(title)
-        title.Active = true
+        window:_MakeDraggable(dragHandle)
     end
 
-    -- Optional mobile button
+    -- Mobile configuration
 
     local mobileConfig = config.MobileButton
 
@@ -976,14 +1287,14 @@ end
 -- TAB SYSTEM
 --============================================================
 
-function AreumUI:CreateTab(name, iconAssetId)
+function WindowMethods:CreateTab(name, iconAssetId)
     name = tostring(name or "Tab")
 
     if self.Tabs[name] then
         return self.Tabs[name]
     end
 
-    local tab = setmetatable({}, AreumUI)
+    local tab = setmetatable({}, TabMethods)
 
     tab.Name = name
     tab.Window = self
@@ -992,15 +1303,21 @@ function AreumUI:CreateTab(name, iconAssetId)
 
     local page = Create("ScrollingFrame", {
         Name = name,
+
         Size = Scale(1, 1),
+
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
+
         CanvasSize = Offset(0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
+
         ScrollBarThickness = 3,
         ScrollBarImageColor3 = theme.Accent,
         ScrollBarImageTransparency = 0.25,
+
         ScrollingDirection = Enum.ScrollingDirection.Y,
+
         Visible = false
     }, self.ContentFrame)
 
@@ -1011,8 +1328,10 @@ function AreumUI:CreateTab(name, iconAssetId)
 
     local button = Button(self.TabContainer, {
         Name = name,
+
         BackgroundColor3 = theme.Accent,
         BackgroundTransparency = 1,
+
         Size = self.Compact
             and Offset(130, 40)
             or UDim2.new(1, -3, 0, 42)
@@ -1021,9 +1340,12 @@ function AreumUI:CreateTab(name, iconAssetId)
     Corner(button, 8)
 
     local indicator = Create("Frame", {
+        Name = "Indicator",
+
         AnchorPoint = Vector2.new(0, 0.5),
         Position = Scale(0, 0.5),
         Size = Offset(3, 0),
+
         BackgroundColor3 = theme.Accent,
         BorderSizePixel = 0
     }, button)
@@ -1036,9 +1358,12 @@ function AreumUI:CreateTab(name, iconAssetId)
     if iconId ~= "" then
         icon = Create("ImageLabel", {
             Name = "Icon",
+
             Position = UDim2.new(0, 12, 0.5, -9),
             Size = Offset(18, 18),
+
             BackgroundTransparency = 1,
+
             Image = iconId,
             ImageColor3 = theme.TextMuted
         }, button)
@@ -1051,7 +1376,7 @@ function AreumUI:CreateTab(name, iconAssetId)
         name,
         UDim2.new(1, -left - 8, 1, 0),
         Offset(left, 0),
-        theme.TextMuted:Lerp(WHITE, 0.18)
+        theme.TextMuted
     )
 
     tab.Button = button
@@ -1061,7 +1386,7 @@ function AreumUI:CreateTab(name, iconAssetId)
 
     button.MouseEnter:Connect(function()
         if self.ActiveTab ~= name then
-            self:_Tween(button, Motion.Fast, {
+            Tween(self, button, Motion.Fast, {
                 BackgroundTransparency = 0.92
             }, "Selection")
         end
@@ -1069,7 +1394,7 @@ function AreumUI:CreateTab(name, iconAssetId)
 
     button.MouseLeave:Connect(function()
         if self.ActiveTab ~= name then
-            self:_Tween(button, Motion.Fast, {
+            Tween(self, button, Motion.Fast, {
                 BackgroundTransparency = 1
             }, "Selection")
         end
@@ -1090,7 +1415,7 @@ function AreumUI:CreateTab(name, iconAssetId)
     return tab
 end
 
-function AreumUI:SelectTab(name)
+function WindowMethods:SelectTab(name)
     local selected = self.Tabs[name]
 
     if not selected or self.ActiveTab == name then
@@ -1105,22 +1430,22 @@ function AreumUI:SelectTab(name)
     local function Style(tab, active)
         local color = active
             and theme.Accent:Lerp(WHITE, 0.35)
-            or theme.TextMuted:Lerp(WHITE, 0.18)
+            or theme.TextMuted
 
-        self:_Tween(tab.Button, Motion.Normal, {
+        Tween(self, tab.Button, Motion.Normal, {
             BackgroundTransparency = active and 0.8 or 1
         }, "Selection")
 
-        self:_Tween(tab.Indicator, Motion.Smooth, {
+        Tween(self, tab.Indicator, Motion.Smooth, {
             Size = Offset(3, active and 21 or 0)
         })
 
-        self:_Tween(tab.Label, Motion.Normal, {
+        Tween(self, tab.Label, Motion.Normal, {
             TextColor3 = color
         })
 
         if tab.Icon then
-            self:_Tween(tab.Icon, Motion.Normal, {
+            Tween(self, tab.Icon, Motion.Normal, {
                 ImageColor3 = color
             })
         end
@@ -1133,10 +1458,10 @@ function AreumUI:SelectTab(name)
 
     self.ActiveTab = name
 
-    selected.Page.Position = Offset(12, 0)
+    selected.Page.Position = Offset(14, 0)
     selected.Page.Visible = true
 
-    self:_Tween(selected.Page, Motion.Smooth, {
+    Tween(self, selected.Page, Motion.Smooth, {
         Position = Offset(0, 0)
     }, "Page")
 
@@ -1144,18 +1469,21 @@ function AreumUI:SelectTab(name)
 end
 
 --============================================================
--- SHARED ROW COMPONENT
+-- SHARED COMPONENT ROW
 --============================================================
 
-function AreumUI:_Row(height, interactive)
+function TabMethods:_Row(height, interactive)
     local window = self.Window
     local theme = window.ThemeData
 
     local properties = {
         Name = "Row",
+
         Size = UDim2.new(1, -4, 0, height),
+
         BackgroundColor3 = theme.Row,
         BackgroundTransparency = 0.08,
+
         BorderSizePixel = 0
     }
 
@@ -1164,7 +1492,8 @@ function AreumUI:_Row(height, interactive)
     if interactive then
         row = Button(self.Page, properties)
 
-        window:_Interact(
+        Interact(
+            window,
             row,
             theme.Row,
             theme.Row:Lerp(theme.Accent, 0.12)
@@ -1174,7 +1503,7 @@ function AreumUI:_Row(height, interactive)
     end
 
     Corner(row, 9)
-    Stroke(row, theme.Stroke:Lerp(WHITE, 0.08), 0.45)
+    Stroke(row, theme.Stroke, 0.35)
 
     return row
 end
@@ -1183,7 +1512,7 @@ end
 -- SECTION
 --============================================================
 
-function AreumUI:CreateSection(titleText)
+function TabMethods:CreateSection(titleText)
     local theme = self.Window.ThemeData
 
     local section = Label(
@@ -1191,7 +1520,7 @@ function AreumUI:CreateSection(titleText)
         titleText or "Section",
         UDim2.new(1, -8, 0, 32),
         Offset(0, 0),
-        theme.Accent:Lerp(WHITE, 0.4)
+        theme.Accent:Lerp(WHITE, 0.35)
     )
 
     section.Font = BOLD
@@ -1206,7 +1535,7 @@ end
 -- TOGGLE
 --============================================================
 
-function AreumUI:CreateToggle(options)
+function TabMethods:CreateToggle(options)
     options = options or {}
 
     local window = self.Window
@@ -1224,9 +1553,13 @@ function AreumUI:CreateToggle(options)
     )
 
     local switch = Create("Frame", {
+        Name = "Switch",
+
         AnchorPoint = Vector2.new(1, 0.5),
+
         Position = UDim2.new(1, -15, 0.5, 0),
         Size = Offset(44, 24),
+
         BackgroundColor3 = RGB(51, 51, 61),
         BorderSizePixel = 0
     }, row)
@@ -1234,9 +1567,13 @@ function AreumUI:CreateToggle(options)
     Corner(switch, 20)
 
     local knob = Create("Frame", {
+        Name = "Knob",
+
         AnchorPoint = Vector2.new(0.5, 0.5),
+
         Size = Offset(18, 18),
         Position = UDim2.new(0, 12, 0.5, 0),
+
         BackgroundColor3 = WHITE,
         BorderSizePixel = 0
     }, switch)
@@ -1244,13 +1581,13 @@ function AreumUI:CreateToggle(options)
     Corner(knob, 20)
 
     local function Render()
-        window:_Tween(switch, Motion.Normal, {
+        Tween(window, switch, Motion.Normal, {
             BackgroundColor3 = state
                 and theme.Accent
                 or RGB(51, 51, 61)
         })
 
-        window:_Tween(knob, Motion.Switch, {
+        Tween(window, knob, Motion.Normal, {
             Position = state
                 and UDim2.new(1, -12, 0.5, 0)
                 or UDim2.new(0, 12, 0.5, 0)
@@ -1297,10 +1634,10 @@ function AreumUI:CreateToggle(options)
 end
 
 --============================================================
--- BUTTONS
+-- BUTTON
 --============================================================
 
-function AreumUI:CreateButton(options)
+function TabMethods:CreateButton(options)
     options = options or {}
 
     local theme = self.Window.ThemeData
@@ -1332,7 +1669,11 @@ function AreumUI:CreateButton(options)
     return row
 end
 
-function AreumUI:CreateSystemButton(options)
+--============================================================
+-- SYSTEM BUTTON
+--============================================================
+
+function TabMethods:CreateSystemButton(options)
     options = options or {}
 
     local window = self.Window
@@ -1342,9 +1683,13 @@ function AreumUI:CreateSystemButton(options)
 
     local button = Button(self.Page, {
         Name = "SystemButton",
+
         Size = UDim2.new(1, -4, 0, 46),
+
         BackgroundColor3 = color,
+
         Text = options.Name or "System Action",
+
         Font = BOLD
     })
 
@@ -1352,11 +1697,18 @@ function AreumUI:CreateSystemButton(options)
         + color.G * 0.587
         + color.B * 0.114
 
-    button.TextColor3 = luminance > 0.65 and BLACK or WHITE
+    button.TextColor3 = luminance > 0.65
+        and BLACK
+        or WHITE
 
     Corner(button, 9)
 
-    window:_Interact(button, color, color:Lerp(WHITE, 0.12))
+    Interact(
+        window,
+        button,
+        color,
+        color:Lerp(WHITE, 0.12)
+    )
 
     button.Activated:Connect(function()
         Callback(options.Callback)
@@ -1369,7 +1721,7 @@ end
 -- TEXTBOX
 --============================================================
 
-function AreumUI:CreateTextBox(options)
+function TabMethods:CreateTextBox(options)
     options = options or {}
 
     local window = self.Window
@@ -1386,19 +1738,28 @@ function AreumUI:CreateTextBox(options)
 
     local box = Create("TextBox", {
         Name = "Input",
+
         AnchorPoint = Vector2.new(1, 0.5),
+
         Position = UDim2.new(1, -12, 0.5, 0),
         Size = UDim2.new(0.56, -10, 0, 36),
+
         BackgroundColor3 = theme.Sidebar,
+
         Text = tostring(options.Default or ""),
         PlaceholderText = options.Placeholder or "Enter text...",
+
         PlaceholderColor3 = theme.TextMuted,
         TextColor3 = WHITE,
+
         TextSize = 13,
         Font = FONT,
+
         ClearTextOnFocus = false,
+
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left,
+
         BorderSizePixel = 0,
         ClipsDescendants = true
     }, row)
@@ -1409,14 +1770,14 @@ function AreumUI:CreateTextBox(options)
     local border = Stroke(box, theme.Stroke, 0.3)
 
     box.Focused:Connect(function()
-        window:_Tween(border, Motion.Normal, {
+        Tween(window, border, Motion.Normal, {
             Color = theme.Accent,
             Transparency = 0
         })
     end)
 
     box.FocusLost:Connect(function(enterPressed)
-        window:_Tween(border, Motion.Normal, {
+        Tween(window, border, Motion.Normal, {
             Color = theme.Stroke,
             Transparency = 0.3
         })
@@ -1433,11 +1794,12 @@ end
 -- SLIDER
 --============================================================
 
-function AreumUI:CreateSlider(options)
+function TabMethods:CreateSlider(options)
     options = options or {}
 
     local window = self.Window
     local theme = window.ThemeData
+    local page = self.Page
 
     local minimum = tonumber(options.Min) or 0
     local maximum = tonumber(options.Max) or 100
@@ -1476,23 +1838,33 @@ function AreumUI:CreateSlider(options)
 
     local hitbox = Button(row, {
         Name = "SliderHitbox",
+
         Position = Offset(16, 34),
         Size = UDim2.new(1, -32, 0, 40),
+
         BackgroundTransparency = 1
     })
 
     local track = Create("Frame", {
+        Name = "Track",
+
         AnchorPoint = Vector2.new(0, 0.5),
+
         Position = Scale(0, 0.5),
         Size = UDim2.new(1, 0, 0, 6),
+
         BackgroundColor3 = theme.Row:Lerp(WHITE, 0.14),
+
         BorderSizePixel = 0
     }, hitbox)
 
     Corner(track, 6)
 
     local fill = Create("Frame", {
+        Name = "Fill",
+
         Size = Scale(0, 1),
+
         BackgroundColor3 = theme.Accent,
         BorderSizePixel = 0
     }, track)
@@ -1500,9 +1872,13 @@ function AreumUI:CreateSlider(options)
     Corner(fill, 6)
 
     local knob = Create("Frame", {
+        Name = "Knob",
+
         AnchorPoint = Vector2.new(0.5, 0.5),
+
         Position = Scale(1, 0.5),
         Size = Offset(15, 15),
+
         BackgroundColor3 = WHITE,
         BorderSizePixel = 0
     }, fill)
@@ -1523,7 +1899,7 @@ function AreumUI:CreateSlider(options)
             + math.round((value - minimum) / step) * step
 
         return math.clamp(
-            math.round(rounded * 1e6) / 1e6,
+            math.round(rounded * 1000000) / 1000000,
             minimum,
             maximum
         )
@@ -1539,25 +1915,17 @@ function AreumUI:CreateSlider(options)
         current = value
 
         local ratio = range > 0
-            and (current - minimum) / range or 0
+            and (current - minimum) / range
+            or 0
 
         valueLabel.Text = tostring(current)
             .. tostring(options.Suffix or "")
 
         if instant then
-            local tweens = window.Tweens[fill]
-
-            if tweens and tweens.Value then
-                local previous = tweens.Value
-
-                tweens.Value = nil
-                previous:Cancel()
-                previous:Destroy()
-            end
-
+            CancelTween(window, fill, "Value")
             fill.Size = Scale(ratio, 1)
         else
-            window:_Tween(fill, Motion.Normal, {
+            Tween(window, fill, Motion.Normal, {
                 Size = Scale(ratio, 1)
             }, "Value")
         end
@@ -1598,30 +1966,34 @@ function AreumUI:CreateSlider(options)
             return
         end
 
-        local previouslyEnabled = self.Page.ScrollingEnabled
+        local previousScrolling = page.ScrollingEnabled
 
-        local accepted = window:_BeginPointer(input, Update, function()
-            dragging = false
+        local accepted = window:_BeginPointer(
+            input,
+            Update,
+            function()
+                dragging = false
 
-            self.Page.ScrollingEnabled = previouslyEnabled
+                page.ScrollingEnabled = previousScrolling
 
-            window:_Tween(knob, Motion.Normal, {
-                Size = Offset(15, 15)
-            })
+                Tween(window, knob, Motion.Normal, {
+                    Size = Offset(15, 15)
+                })
 
-            if options.CallbackOnRelease then
-                Callback(options.Callback, current)
+                if options.CallbackOnRelease then
+                    Callback(options.Callback, current)
+                end
             end
-        end)
+        )
 
         if not accepted then
             return
         end
 
         dragging = true
-        self.Page.ScrollingEnabled = false
+        page.ScrollingEnabled = false
 
-        window:_Tween(knob, Motion.Fast, {
+        Tween(window, knob, Motion.Fast, {
             Size = Offset(19, 19)
         })
 
@@ -1642,10 +2014,10 @@ function AreumUI:CreateSlider(options)
 end
 
 --============================================================
--- INFORMATION BOX
+-- INFOBOX
 --============================================================
 
-function AreumUI:CreateInfoBox(options)
+function TabMethods:CreateInfoBox(options)
     options = options or {}
 
     local theme = self.Window.ThemeData
@@ -1678,6 +2050,7 @@ function AreumUI:CreateInfoBox(options)
     description.TextWrapped = true
     description.TextTruncate = Enum.TextTruncate.None
     description.AutomaticSize = Enum.AutomaticSize.Y
+
     description.TextSize = 13
     description.LineHeight = 1.15
     description.LayoutOrder = 2
@@ -1689,7 +2062,7 @@ end
 -- DROPDOWN
 --============================================================
 
-function AreumUI:CreateDropdown(options)
+function TabMethods:CreateDropdown(options)
     options = options or {}
 
     local window = self.Window
@@ -1697,6 +2070,7 @@ function AreumUI:CreateDropdown(options)
 
     local items = table.clone(options.Items or {})
     local selected = options.Default or items[1]
+
     local opened = false
     local entries = {}
 
@@ -1705,6 +2079,8 @@ function AreumUI:CreateDropdown(options)
     row.ClipsDescendants = true
 
     local header = Button(row, {
+        Name = "Header",
+
         Size = UDim2.new(1, 0, 0, 52),
         BackgroundTransparency = 1
     })
@@ -1739,15 +2115,21 @@ function AreumUI:CreateDropdown(options)
 
     local list = Create("ScrollingFrame", {
         Name = "Options",
+
         Position = Offset(8, 52),
         Size = UDim2.new(1, -16, 1, -60),
+
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
+
         CanvasSize = Offset(0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
+
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = theme.Accent,
+
         ScrollingDirection = Enum.ScrollingDirection.Y,
+
         Visible = false
     }, row)
 
@@ -1761,11 +2143,12 @@ function AreumUI:CreateDropdown(options)
         for _, entry in ipairs(entries) do
             local active = entry.Value == selected
 
-            window:_Tween(entry.Button, Motion.Fast, {
+            Tween(window, entry.Button, Motion.Fast, {
                 BackgroundTransparency = active and 0.8 or 1,
+
                 TextColor3 = active
                     and theme.Accent:Lerp(WHITE, 0.35)
-                    or theme.TextMuted:Lerp(WHITE, 0.25)
+                    or theme.TextMuted:Lerp(WHITE, 0.2)
             })
         end
     end
@@ -1775,21 +2158,22 @@ function AreumUI:CreateDropdown(options)
 
         local visibleItems = math.min(
             #items,
-            math.max(1, options.MaxVisible or 5)
+            math.max(1, tonumber(options.MaxVisible) or 5)
         )
 
         local height = opened
-            and 60 + visibleItems * 40 or 52
+            and 60 + visibleItems * 40
+            or 52
 
         if opened then
             list.Visible = true
         end
 
-        window:_Tween(arrow, Motion.Normal, {
+        Tween(window, arrow, Motion.Normal, {
             Rotation = opened and 270 or 90
         })
 
-        window:_Tween(row, Motion.Smooth, {
+        Tween(window, row, Motion.Smooth, {
             Size = UDim2.new(1, -4, 0, height)
         }, "Dropdown", function()
             list.Visible = opened
@@ -1825,12 +2209,17 @@ function AreumUI:CreateDropdown(options)
 
         for index, item in ipairs(items) do
             local itemButton = Button(list, {
+                Name = "Option_" .. index,
+
                 Size = UDim2.new(1, -4, 0, 36),
+
                 BackgroundColor3 = theme.Accent,
                 BackgroundTransparency = 1,
+
                 Text = tostring(item),
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
+
                 LayoutOrder = index
             })
 
@@ -1854,7 +2243,7 @@ function AreumUI:CreateDropdown(options)
     function control:Refresh(newItems)
         items = table.clone(newItems or {})
 
-        if not table.find(items, selected) then
+        if selected == nil or not table.find(items, selected) then
             selected = items[1]
         end
 
@@ -1872,7 +2261,7 @@ function AreumUI:CreateDropdown(options)
         control:SetOpen(not opened)
     end)
 
-    if not table.find(items, selected) then
+    if selected == nil or not table.find(items, selected) then
         selected = items[1]
     end
 
@@ -1885,7 +2274,7 @@ end
 -- CLEANUP
 --============================================================
 
-function AreumUI:Destroy(fromGui)
+function WindowMethods:Destroy(fromGui)
     if self.Destroyed then
         return
     end
@@ -1919,9 +2308,22 @@ function AreumUI:Destroy(fromGui)
     table.clear(self.Tabs)
 
     self._RefreshMobile = nil
+
     self.MobileButton = nil
     self.ScreenGui = nil
     self.MainFrame = nil
+
+    self.Root = nil
+    self.Sidebar = nil
+    self.ContentFrame = nil
+    self.TabContainer = nil
+    self.TitleLabel = nil
+    self.WindowScale = nil
+    self.BgImage = nil
 end
+
+--============================================================
+-- RETURN LIBRARY
+--============================================================
 
 return AreumUI
