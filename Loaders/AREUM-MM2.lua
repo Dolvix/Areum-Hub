@@ -412,6 +412,40 @@ end
 -- Loading screen and access drawer
 -- ------------------------------------------------------------------------
 
+local HUB_LOGO_ID = "140349655732806"
+
+-- A separate slot keeps the logo clear of title clipping and custom text.
+local function createHubLogo(parent, position, size)
+    local slot = panel(parent, position, px(size, size), "000000", math.round(size * 0.15))
+    slot.Name = "AreumLogo"
+    slot.ZIndex = 5
+    local fallback = make("TextLabel", slot, {
+        BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        Text = "A", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack,
+        TextSize = math.round(size * 0.76), ZIndex = 1,
+    })
+    local function image(name, url, order)
+        local label = make("ImageLabel", slot, {
+            Name = name, Image = url, Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit,
+            ZIndex = order, ImageTransparency = 1,
+        })
+        make("UICorner", label, {CornerRadius = UDim.new(0.15, 0)})
+        return label
+    end
+    local direct = image("Artwork", "rbxassetid://" .. HUB_LOGO_ID, 3)
+    local thumb = image("Thumbnail", "rbxthumb://type=Asset&id=" .. HUB_LOGO_ID .. "&w=150&h=150", 2)
+    local function display()
+        direct.ImageTransparency = direct.IsLoaded and 0 or 1
+        thumb.ImageTransparency = not direct.IsLoaded and thumb.IsLoaded and 0 or 1
+        fallback.Visible = not direct.IsLoaded and not thumb.IsLoaded
+    end
+    direct:GetPropertyChangedSignal("IsLoaded"):Connect(display)
+    thumb:GetPropertyChangedSignal("IsLoaded"):Connect(display)
+    display()
+    return slot
+end
+
 local function createSplash()
     local parent = playerGui
 
@@ -449,7 +483,8 @@ local function createSplash()
     end
 
     -- Stagger the start once so all three bars keep the same rhythm.
-    local mark = panel(card, px(24, 23), px(42, 42), "2B203D", 13)
+    createHubLogo(card, px(24, 23), 42)
+    local mark = panel(card, dim(1, -66, 0, 23), px(42, 42), "2B203D", 13)
     local pulses = {}
     local pulseInfo = TweenInfo.new(0.54, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
     for index = 1, 3 do
@@ -464,8 +499,8 @@ local function createSplash()
             if pulses[index] and bar.Parent then pulse:Play() end
         end)
     end
-    text("Areum Hub", 80, 20, 98, 20, "FAF8FF")
-    local subtitle = text("Starting up", 80, 43, 98, 12, "C0B2DB")
+    text("Areum Hub", 80, 20, 156, 20, "FAF8FF")
+    local subtitle = text("Starting up", 80, 43, 156, 12, "C0B2DB")
     local status = text("Preparing libraries", 24, 84, 105, 13, "E8E3F7")
     local count = text("", 24, 84, 48, 12, "CFAEFF")
     count.TextXAlignment = Enum.TextXAlignment.Right
@@ -2417,35 +2452,21 @@ local function createWindow(AreumUI)
 
     -- Keep plan status visible when changing the title, switching tabs or collapsing.
     local title = Window.TitleLabel
-    title.Position = UDim2.fromOffset(29, 6)
-    -- Reserve icon space before clipping long titles. The icon follows the text edge.
-    local textService = game:GetService("TextService")
-    local limit = make("UISizeConstraint", title, {})
-    local logo = make("ImageLabel", title, {
-        Name = "AreumLogo",
-        Image = "rbxassetid://140349655732806",
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(1, 7, 0.5, 0),
-        ScaleType = Enum.ScaleType.Fit,
-    })
-    make("UICorner", logo, {CornerRadius = UDim.new(0, 3)})
-
-    local function layoutTitle()
-        local size = title.TextSize
-        local bounds = textService:GetTextSize(title.Text, size, title.Font, Vector2.new(100000, 28))
-        title.Size = UDim2.new(1, -32 - size - 7, 0, 28)
-        limit.MaxSize = Vector2.new(math.ceil(bounds.X) + 1, 28)
-        logo.Size = UDim2.fromOffset(size, size)
-    end
-    Window:_connect(title:GetPropertyChangedSignal("Text"), layoutTitle)
-    Window:_connect(title:GetPropertyChangedSignal("TextSize"), layoutTitle)
-    layoutTitle()
-
+    local logo = createHubLogo(title.Parent, px(29, 20), title.TextSize)
+    logo.AnchorPoint = Vector2.new(0, 0.5)
     local planLabel = Instance.new("TextLabel")
     planLabel.Name = "PlanStatus"
-    planLabel.Position = UDim2.fromOffset(29, 33)
-    planLabel.Size = UDim2.new(1, -32, 0, 18)
+    local function layoutTitle()
+        local size = title.TextSize
+        local left = 29 + size + 8
+        logo.Size = px(size, size)
+        title.Position = px(left, 6)
+        title.Size = dim(1, -left - 3, 0, 28)
+        planLabel.Position = px(left, 33)
+        planLabel.Size = dim(1, -left - 3, 0, 18)
+    end
+    Window:_connect(title:GetPropertyChangedSignal("TextSize"), layoutTitle)
+    layoutTitle()
     planLabel.BackgroundTransparency = 1
     planLabel.Font = Enum.Font.GothamMedium
     planLabel.TextSize = 12
