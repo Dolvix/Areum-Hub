@@ -1432,14 +1432,35 @@ local afkTracks = {
 }
 local mediaPrefs = {index = 1, volume = 0.35}
 
-local function musicSource(index)
-    local folder = game:GetService("ReplicatedStorage"):FindFirstChild("AreumMusic")
-    if not folder then return end
-    for _, source in ipairs(folder:GetChildren()) do
-        if source:IsA("Sound") and source.SoundId:match("%d+$") == afkTracks[index].id then
-            return source
+-- Only index Sound instances supplied in the experience's music folder.
+local function indexMusic()
+    local storage = game:GetService("ReplicatedStorage")
+    local sources, presets = {}, {}
+    local container
+    for _, folder in ipairs(storage:GetChildren()) do
+        if folder.Name == "AreumMusic" and folder:IsA("Folder") then
+            container = container or folder
+            for _, source in ipairs(folder:GetDescendants()) do
+                if source:IsA("Sound") then
+                    local preset = source:GetAttribute("AreumTrackId")
+                    if preset then presets[preset] = true end
+                    local id = source.SoundId:match("%d+$")
+                    if id and source.Archivable then sources[id] = source end
+                end
+            end
         end
     end
+    container = container or make("Folder", storage, {Name = "AreumMusic"})
+    -- Store playlist metadata separately from playable, supplied audio.
+    for _, track in ipairs(afkTracks) do
+        if not sources[track.id] and not presets[track.id] then
+            local slot = Instance.new("Sound")
+            slot.Name = track.name
+            slot:SetAttribute("AreumTrackId", track.id)
+            slot.Parent = container
+        end
+    end
+    return sources
 end
 
 local function clockText(seconds)
@@ -1665,10 +1686,13 @@ local function createAfkView()
                 sound = nil
             end
         end
+        local sources, failed = indexMusic(), {}
+        local waiting, nextCheck = false, 0
         local function available(start)
             for step = 0, #afkTracks - 1 do
                 local index = (start + step - 1) % #afkTracks + 1
-                if musicSource(index) then return index end
+                local source = sources[afkTracks[index].id]
+                if source and source.Parent and failed[index] ~= source then return index end
             end
         end
         local function selectTrack(index, autoplay)
@@ -1681,14 +1705,22 @@ local function createAfkView()
             seek(0)
             paused = not autoplay
             playButton.Text = "Play"
-            local source = musicSource(mediaPrefs.index)
-            if not source then
-                status.Text = "Unavailable  /  Add this Sound to ReplicatedStorage.AreumMusic"
+            waiting = false
+            local source = sources[track.id]
+            if not source or not source.Parent then
+                waiting = autoplay
+                nextCheck = os.clock() + 1
+                status.Text = "Waiting for a playlist Sound in ReplicatedStorage.AreumMusic"
                 return
             end
             if not autoplay then status.Text = "Ready" return end
             sound = source:Clone()
-            if not sound then status.Text = "Sound is not cloneable" return end
+            if not sound then
+                failed[mediaPrefs.index] = source
+                waiting, nextCheck = true, os.clock() + 1
+                status.Text = "Sound is not cloneable"
+                return
+            end
             sound:ClearAllChildren()
             sound.PlayOnRemove = false
             sound.Looped, sound.Volume = false, mediaPrefs.volume
@@ -1698,19 +1730,23 @@ local function createAfkView()
             local current = sound
             ended = current.Ended:Connect(function()
                 if closed or current ~= sound then return end
+                sources = indexMusic()
                 local nextIndex = available(mediaPrefs.index + 1)
-                selectTrack(nextIndex or mediaPrefs.index, nextIndex ~= nil)
+                selectTrack(nextIndex or mediaPrefs.index, true)
             end)
             status.Text = "Loading"
             playButton.Text = "Pause"
             current:Play()
         end
         local function step(delta)
+            sources = indexMusic()
             selectTrack(mediaPrefs.index + delta, not paused)
         end
         button(panel, "Previous", 20, 94, 144, 46, white, tile, function() step(-1) end)
         playButton = button(panel, "Play", 174, 94, 172, 46, ink, mint, function()
             if not sound then
+                sources = indexMusic()
+                table.clear(failed)
                 selectTrack(mediaPrefs.index, true)
             elseif paused then
                 paused = false
@@ -1724,6 +1760,7 @@ local function createAfkView()
         end)
         button(panel, "Next", 356, 94, 144, 46, white, tile, function() step(1) end)
         local function chooseId()
+            sources = indexMusic()
             local id = idBox.Text:match("^%s*(%d+)%s*$") or idBox.Text:match("^rbxassetid://(%d+)$")
             for i, track in ipairs(afkTracks) do
                 if track.id == id then selectTrack(i, true) return end
@@ -1737,9 +1774,18 @@ local function createAfkView()
         selectTrack(available(mediaPrefs.index) or mediaPrefs.index, true)
 
         local function refreshAudio()
+            if closed or leaving then return end
+            if waiting and os.clock() >= nextCheck then
+                nextCheck = os.clock() + 1
+                sources = indexMusic()
+                local ready = available(mediaPrefs.index)
+                if ready then selectTrack(ready, true) end
+            end
             if not sound then return end
             if not sound.IsLoaded and os.clock() - started > 15 then
+                failed[mediaPrefs.index] = sources[afkTracks[mediaPrefs.index].id]
                 stopTrack()
+                waiting, nextCheck = not paused, 0
                 status.Text, playButton.Text = "Audio unavailable  /  Check asset access", "Retry"
                 return
             end
