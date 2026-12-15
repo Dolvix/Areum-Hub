@@ -852,7 +852,7 @@ local skyPresets = {
     },
 }
 local sky, originalFaces, appliedFaces
-local activeSky, originalClock, appliedClock
+local originalClock, appliedClock
 local markVisualChange
 local visualSettings = {}
 local roleBox
@@ -882,10 +882,14 @@ local function restoreSky()
             sky:Destroy()
         end
     end
-    sky, originalFaces, appliedFaces, activeSky = nil, nil, nil, nil
+    sky, originalFaces, appliedFaces = nil, nil, nil
 end
 
 local function applySky(preset, text)
+    if preset == "None" or (preset == "Custom" and not tostring(text or ""):find("%S")) then
+        restoreSky()
+        return true
+    end
     if preset == "Monochrome" and activePlan ~= "Premium" then
         Window:Notify({Title = "Premium required", Description = "Monochrome is a Premium skybox.", Icon = "Star"})
         return false
@@ -920,7 +924,6 @@ local function applySky(preset, text)
         appliedFaces[key] = sky[key]
     end
     if not sky.Parent then sky.Parent = Lighting end
-    activeSky = preset
     return true
 end
 
@@ -2727,7 +2730,6 @@ local function captureConfig()
         schema = 1,
         values = values,
         activeStrategy = parameters.autofarm_strategy,
-        activeSky = activeSky,
         clockOverride = originalClock ~= nil,
         selectedUserId = runtime.SelectedUserId,
         teleportUserId = runtime.TeleportUserId,
@@ -2749,7 +2751,7 @@ local function validateConfig(config)
         and config.values.skybox_id ~= "" then
         config.values.skybox_preset = "Custom"
     end
-    assert(config.activeSky == nil or config.activeSky == "Custom" or skyPresets[config.activeSky] ~= nil)
+    -- The picker now owns the selection. Ignore stale activeSky from older profiles.
     assert(config.clockOverride == nil or type(config.clockOverride) == "boolean")
     -- Profiles created before the Visuals tab have no entries for its controls.
     for id in pairs(visualSettings) do
@@ -2796,9 +2798,7 @@ end
 local function applyConfig(config)
     validateConfig(config)
     Window:SetAnimations(config.values.animations)
-    local preset = config.activeSky or config.values.skybox_preset
-    local restrictedSky = activePlan ~= "Premium" and preset == "Monochrome"
-    if restrictedSky or (activePlan ~= "Premium" and config.values.skybox_preset == "Monochrome") then
+    if activePlan ~= "Premium" and config.values.skybox_preset == "Monochrome" then
         notifyPremium("Monochrome")
     end
     for _, entry in ipairs(settings) do
@@ -2809,9 +2809,7 @@ local function applyConfig(config)
             continue
         end
         if entry.id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
-            value = "Strawberry"
-        elseif entry.id == "skychanger" and restrictedSky then
-            value = false
+            value = "None"
         elseif entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
             value = "Violet"
             notifyPremium("Cosmo")
@@ -2834,7 +2832,8 @@ local function applyConfig(config)
             control:Set(value, true)
             value = control:Get()
         end
-        if entry.id ~= "skychanger" and entry.id ~= "skybox_id" and entry.id ~= "clock_time" then
+        if entry.id ~= "skychanger" and entry.id ~= "skybox_id"
+            and entry.id ~= "skybox_preset" and entry.id ~= "clock_time" then
             entry.options.Callback(value)
         else
             syncEntry(entry)
@@ -2846,8 +2845,9 @@ local function applyConfig(config)
     end
     if not parameters.skychanger then
         restoreSky()
-    elseif not applySky(preset, parameters.skybox_id) then
-        runtime.Set("skychanger", false)
+    elseif not applySky(parameters.skybox_preset, parameters.skybox_id) then
+        restoreSky()
+        runtime.Set("skybox_preset", "None")
     end
     if config.clockOverride and activePlan == "Premium" then
         setClock(parameters.clock_time)
@@ -3703,6 +3703,16 @@ local function buildVisuals(Visuals)
         return true
     end
 
+    local function previewSky(preset)
+        if preset == "None" then
+            restoreSky()
+        elseif entries.skychanger.control:Get() then
+            if not applySelection() then runtime.Set("skybox_preset", "None") end
+        elseif preset ~= "Custom" or entries.skybox_id.control.Text:find("%S") then
+            runtime.Set("skychanger", true)
+        end
+    end
+
     visual(Visuals, "skychanger", "Toggle", {
         Name = "Skybox Changer",
         Default = false,
@@ -3710,15 +3720,16 @@ local function buildVisuals(Visuals)
             if not enabled then
                 restoreSky()
             elseif not applySelection() then
-                runtime.Set("skychanger", false)
+                runtime.Set("skybox_preset", "None")
             end
         end,
     })
 
     visual(Visuals, "skybox_preset", "Dropdown", {
         Name = "Skybox preset",
-        Items = {"Strawberry", "Full Moon", "Monochrome", "Custom"},
-        Default = "Strawberry",
+        Items = {"None", "Strawberry", "Full Moon", "Monochrome", "Custom"},
+        Default = "None",
+        Callback = previewSky,
         PremiumItems = {Monochrome = true},
         CanSelect = function(name, silent)
             if name ~= "Monochrome" or activePlan == "Premium" then return true end
@@ -3732,18 +3743,18 @@ local function buildVisuals(Visuals)
         Default = "",
         Placeholder = "rbxassetid://..",
         Callback = function(text)
-            if text == "" then return end
-            runtime.Set("skybox_preset", "Custom")
-            if parameters.skychanger then applySelection() end
+            if not text:find("%S") then
+                if parameters.skybox_preset == "Custom" then runtime.Set("skybox_preset", "None") end
+            elseif parameters.skybox_preset == "Custom" then
+                previewSky("Custom")
+            else
+                runtime.Set("skybox_preset", "Custom")
+            end
         end,
     })
 
     addButton(Visuals, "Apply Skybox", function()
-        if entries.skychanger.control:Get() then
-            applySelection()
-        else
-            runtime.Set("skychanger", true)
-        end
+        previewSky(entries.skybox_preset.control:Get())
     end)
 
     local clock = visual(Visuals, "clock_time", "Slider", {
