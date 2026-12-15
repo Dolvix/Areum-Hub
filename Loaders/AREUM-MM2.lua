@@ -786,7 +786,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off"}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -0.1}
 local actions = {}
 local runtime = {
     Parameters = parameters,
@@ -2507,7 +2507,7 @@ local function createCoinTracker()
     local path = {"MainGUI", "Game", "CoinBags", "Container", "Coin", "CurrencyFrame", "Icon", "Coins"}
     local baseSpeed = 16
     local label, labelChanged, lastCount
-    local root, container, target, tween, touch, completed
+    local root, container, target, tween, touch, completed, markerRemoved
     local lastPickup, arrived, speed, destination, contact, confirmed
     local running = false
     local collected = setmetatable({}, {__mode = "k"})
@@ -2515,6 +2515,7 @@ local function createCoinTracker()
     local roundContainer, pendingCoin, pendingUntil
     local simulation, addedPart
     local originalCollision = {}
+    local hidden, activeMode
 
     local function alive()
         return player:GetAttribute("Alive") == true
@@ -2556,6 +2557,7 @@ local function createCoinTracker()
             -- Do not carry falling or sideways momentum into the next landing.
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
+            if hidden and hidden.hold then root.CFrame = hidden.hold end
         end
         simulation = game:GetService("RunService").PreSimulation:Connect(step)
         step()
@@ -2587,14 +2589,21 @@ local function createCoinTracker()
         return nil
     end
 
-    local function cancelMove()
+    local function cancelMove(keepHidden)
+        if markerRemoved then
+            markerRemoved:Disconnect()
+            markerRemoved = nil
+        end
         if touch then touch:Disconnect() end
         if completed then completed:Disconnect() end
         if tween then
             tween:Cancel()
             tween:Destroy()
         end
-        restoreCollision()
+        if not keepHidden then
+            hidden = nil
+            restoreCollision()
+        end
         touch, completed, tween, target = nil, nil, nil, nil
         arrived, destination, contact, confirmed = nil, nil, nil, false
     end
@@ -2683,10 +2692,24 @@ local function createCoinTracker()
         return readBag()
     end
 
+    local function available(coin)
+        return container ~= nil and coin.Parent == container
+            and coin.Name == "Coin_Server" and coin:IsA("BasePart")
+            and coin:FindFirstChild("TouchInterest") ~= nil
+    end
+
+    local function releaseUnavailable()
+        if not confirmed and root and (contact or arrived or (root.Position - target.Position).Magnitude <= 4) then
+            -- A delayed bag update can still confirm this pickup.
+            pendingCoin, pendingUntil = target, os.clock() + 0.75
+        end
+        cancelMove()
+    end
+
     local function nearest(now)
         local best, shortest = nil, math.huge
         for _, coin in ipairs(container:GetChildren()) do
-            if coin.Name ~= "Coin_Server" or not coin:IsA("BasePart") then continue end
+            if not available(coin) then continue end
             if collected[coin] or (retryAfter[coin] or 0) > now then continue end
             local distance = (root.Position - coin.Position).Magnitude
             if distance < shortest then best, shortest = coin, distance end
@@ -2695,19 +2718,23 @@ local function createCoinTracker()
     end
 
     local function travel(coin, distance, rate)
+        if not available(coin) then return end
         target, speed, destination = coin, rate, coin.Position
         local moving = TweenService:Create(root,
             TweenInfo.new(math.max(distance / rate, 0.01), Enum.EasingStyle.Linear),
             {CFrame = root.CFrame + (destination - root.Position)})
         tween = moving
-        if coin.CanTouch then
-            touch = coin.Touched:Connect(function(part)
-                if tween ~= moving or contact or not player.Character then return end
-                if part:IsDescendantOf(player.Character) then
-                    -- Contact starts the delay but must not cut the tween short.
-                    contact = os.clock()
-                    lastPickup = contact
-                end
+        markerRemoved = coin.ChildRemoved:Connect(function(child)
+            if tween == moving and child.Name == "TouchInterest" and not available(coin) then
+                releaseUnavailable()
+            end
+        end)
+        -- Listen on the avatar so this tracker never creates a touch marker on the coin.
+        if root.CanTouch then
+            touch = root.Touched:Connect(function(part)
+                if tween ~= moving or contact or part ~= coin then return end
+                contact = os.clock()
+                lastPickup = contact
             end)
         end
         completed = moving.Completed:Connect(function(state)
@@ -2717,7 +2744,11 @@ local function createCoinTracker()
                 cancelMove()
                 return
             end
-            local endpoint = coin.Parent == container and coin.Position or destination
+            if not available(coin) then
+                releaseUnavailable()
+                return
+            end
+            local endpoint = coin.Position
             if (endpoint - destination).Magnitude > 0.1 and not confirmed then
                 cancelMove()
                 return
@@ -2732,9 +2763,86 @@ local function createCoinTracker()
         moving:Play()
     end
 
+    -- Keep one lowered position between coins, including during the pickup cooldown.
+    local function updateHidden(now, rate)
+        if not hidden then
+            if not nearest(now) then return end
+            hidden = {phase = "start"}
+            beginTravel(player.Character)
+        end
+        local route = hidden
+        local function move(phase, point, nextPhase)
+            route.phase, route.hold = phase, nil
+            local goal = root.CFrame + (point - root.Position)
+            local duration = math.max((point - root.Position).Magnitude / rate, 0.01)
+            local moving = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = goal})
+            tween = moving
+            completed = moving.Completed:Connect(function(state)
+                if hidden ~= route or tween ~= moving then return end
+                if state ~= Enum.PlaybackState.Completed or not running or not alive()
+                    or not root or root.Parent ~= player.Character then
+                    cancelMove()
+                    return
+                end
+                completed:Disconnect()
+                completed, tween = nil, nil
+                moving:Destroy()
+                root.CFrame = goal
+                route.hold, route.phase = goal, nextPhase
+                if nextPhase == "below" then
+                    move("rise", destination, "pause")
+                elseif nextPhase == "pause" then
+                    arrived = os.clock()
+                    task.delay(0.2, function()
+                        if hidden ~= route or route.phase ~= "pause" then return end
+                        move("return", destination + route.offset, "ready")
+                    end)
+                elseif nextPhase == "ready" and target then
+                    local time = os.clock()
+                    if not confirmed then
+                        pendingCoin, pendingUntil = target, time + 0.75
+                        retryAfter[target] = time + 1
+                    end
+                    if contact or confirmed then lastPickup = contact or arrived end
+                    cancelMove(true)
+                end
+            end)
+            moving:Play()
+        end
+
+        if route.phase == "cross" and not contact and not confirmed
+            and (not available(target) or (target.Position - destination).Magnitude > 0.1) then
+            route.hold, route.phase = root.CFrame, "ready"
+            cancelMove(true)
+        end
+        if route.phase ~= "start" and route.phase ~= "ready" then return end
+        route.offset = Vector3.new(0, parameters.hide_high, 0)
+        if route.phase == "start" then
+            move("lower", root.Position + route.offset, "ready")
+            return
+        end
+        local coin, distance = nearest(now)
+        if not coin or (lastPickup and now - lastPickup < distance / 25) then return end
+        target, destination = coin, coin.Position
+        if root.CanTouch then
+            touch = root.Touched:Connect(function(part)
+                if hidden == route and target == coin and part == coin and not contact then
+                    contact = os.clock()
+                    lastPickup = contact
+                end
+            end)
+        end
+        move("cross", destination + route.offset, "below")
+    end
+
     local function update(values)
+        local mode = values.autofarm_mode
+        if activeMode ~= mode then
+            if running then stop() end
+            activeMode = mode
+        end
         local enabled = activePlan == "Premium" and values.autofarm_process
-            and values.autofarm_mode == "Tween to Coins" and not values.stay_in_lobby
+            and (mode == "Tween to Coins" or mode == "Hidden Tween to Coins") and not values.stay_in_lobby
         local character = player.Character
         local current = character and character:FindFirstChild("HumanoidRootPart")
         if not enabled or not alive() or not current or not current:IsDescendantOf(workspace) then
@@ -2763,8 +2871,14 @@ local function createCoinTracker()
 
         local now = os.clock()
         local rate = baseSpeed * math.clamp(tonumber(values.tween_speed) or 1, 0.5, 3)
+        if mode == "Hidden Tween to Coins" then
+            updateHidden(now, rate)
+            return
+        end
         if target then
-            if arrived then
+            if not available(target) then
+                releaseUnavailable()
+            elseif arrived then
                 -- Wait briefly for a delayed label update, then retry a missed pickup later.
                 if not confirmed and not contact and now - arrived < 0.25 then return end
                 if not confirmed then
@@ -2772,8 +2886,6 @@ local function createCoinTracker()
                     retryAfter[target] = now + 1
                 end
                 if contact or confirmed then lastPickup = contact or arrived end
-                cancelMove()
-            elseif not confirmed and not contact and target.Parent ~= folder then
                 cancelMove()
             elseif not confirmed and (speed ~= rate or (target.Position - destination).Magnitude > 0.1) then
                 cancelMove()
@@ -3012,10 +3124,11 @@ local function syncEntry(entry)
     else
         value = entry.control:Get()
     end
+    local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
     if stopCoins and ((entry.id == "autofarm_process" and not value)
-        or (entry.id == "autofarm_mode" and value ~= "Tween to Coins")
+        or modeChanged
         or (entry.id == "stay_in_lobby" and value)) then
         stopCoins()
     end
