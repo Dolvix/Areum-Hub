@@ -1771,50 +1771,42 @@ local function createNavigation()
         end
     end
 
-    local function spawnPoints(location, lobby)
+    -- Maps and RegularLobby both store their spawn parts under Spawns.
+    local function spawnPoints(location)
         local points = {}
         local container = location and location:FindFirstChild("Spawns")
-        if not container and lobby then container = location end
         if container then
-            for _, obj in ipairs(container:GetDescendants()) do
-                if obj:IsA("BasePart") and (container ~= location or obj:IsA("SpawnLocation")
-                    or obj.Name == "Spawn" or obj.Name == "LobbySpawn") then
-                    table.insert(points, obj)
-                end
-            end
-        end
-        if lobby and #points == 0 then
-            for _, obj in ipairs(workspace:GetChildren()) do
-                if obj:IsA("SpawnLocation") or (obj:IsA("BasePart") and obj.Name == "LobbySpawn") then
-                    table.insert(points, obj)
-                end
+            for _, point in ipairs(container:GetDescendants()) do
+                if point:IsA("BasePart") then table.insert(points, point) end
             end
         end
         return points
     end
 
-    local function moveTo(destination)
+    local function moveTo(position)
         local root = getRoot(me)
         if not root then
             selectionNotice("Teleport", "Wait for your character to spawn.")
             return false
         end
         local character = me.Character
-        character:PivotTo(destination * root.CFrame:ToObjectSpace(character:GetPivot()))
+        -- Translate the whole character without inheriting the target rotation.
+        local offset = position - root.Position
+        character:PivotTo(character:GetPivot() + offset)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         return true
     end
 
-    local function goToSpawn(location, lobby, stay)
-        local points = spawnPoints(location, lobby)
+    local function goToSpawn(location, stay)
+        local points = spawnPoints(location)
         if #points == 0 then
             selectionNotice("Teleport", "No spawn point is available here.")
             if stay then runtime.Set("stay_in_lobby", false) end
             return
         end
         local point = points[random:NextInteger(1, #points)]
-        moveTo(point.CFrame + Vector3.new(0, 3, 0))
+        moveTo(point.Position + Vector3.new(0, 3, 0))
     end
 
     local function rememberDeath()
@@ -1841,7 +1833,7 @@ local function createNavigation()
 
     local function teleport(values, clicks)
         if clicks.tp_lobby then
-            goToSpawn(workspace:FindFirstChild("Lobby"), true)
+            goToSpawn(workspace:FindFirstChild("RegularLobby"))
         elseif clicks.tp_map or clicks.tp_selected_map then
             local selected = clicks.tp_selected_map and values.select_map_tp or nil
             if selected == "None" then
@@ -1850,7 +1842,7 @@ local function createNavigation()
             end
             local map = findMap(selected)
             if map then
-                goToSpawn(map, false)
+                goToSpawn(map)
             else
                 selectionNotice("Teleport", "That map is currently unavailable.")
             end
@@ -1859,13 +1851,13 @@ local function createNavigation()
             local player = findPlayer(runtime.TeleportUserId, role)
             local target = getRoot(player)
             if target then
-                moveTo(target.CFrame * CFrame.new(0, 0, 4))
+                moveTo(target.Position - target.CFrame.LookVector * 4)
             else
                 selectionNotice("Teleport", "Choose an available player or role.")
             end
         elseif clicks.tp_death_pos and activePlan == "Premium" then
             if runtime.LastDeathCFrame then
-                moveTo(runtime.LastDeathCFrame)
+                moveTo(runtime.LastDeathCFrame.Position)
             else
                 selectionNotice("Teleport", "No death position recorded this session.")
             end
@@ -1929,7 +1921,7 @@ local function createNavigation()
             end
             local root = getRoot(me)
             if root and (clicks.tp_lobby or not nextLobbyCheck or os.clock() >= nextLobbyCheck) then
-                local lobby = workspace:FindFirstChild("Lobby")
+                local lobby = workspace:FindFirstChild("RegularLobby")
                 local inside = false
                 if lobby and lobby:IsA("Model") and nextLobbyCheck then
                     local box, size = lobby:GetBoundingBox()
@@ -1937,11 +1929,11 @@ local function createNavigation()
                     inside = math.abs(pos.X) <= size.X/2 + 4 and math.abs(pos.Z) <= size.Z/2 + 4
                         and math.abs(pos.Y) <= size.Y/2 + 10
                 elseif nextLobbyCheck then
-                    for _, point in ipairs(spawnPoints(lobby, true)) do
+                    for _, point in ipairs(spawnPoints(lobby)) do
                         if (root.Position - point.Position).Magnitude < 75 then inside = true break end
                     end
                 end
-                if clicks.tp_lobby or not inside then goToSpawn(lobby, true, true) end
+                if clicks.tp_lobby or not inside then goToSpawn(lobby, true) end
                 nextLobbyCheck = os.clock() + 1
             end
         else
