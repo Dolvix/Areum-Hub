@@ -1486,25 +1486,30 @@ local function doAction(values, clicks)
     if clicks.kill_player then
         local id = runtime.SelectedUserId
         local player = id and Players:GetPlayerByUserId(id)
+        local character = player.Character
+        local user_character = user.Character or user.CharacterAdded:Wait()
+        print("Got User's Character "..user_character.Name)
+        print("Got Target Character "..character.Name)
         if player and player ~= Players.LocalPlayer then
             task.spawn(function()
                     while player:GetAttribute("Alive") == true do
+                        
                         if player.Character and player:GetAttribute("Alive") then
                         if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                            user.Character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
+                            user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
                             print("Equiped")
                         end
 
                         print("Stabbed")
 
-                        if user.Character or user.CharacterAdded:Wait() then
+                        if user_character then
                             print("Remote Fired")
-                            player.Character.HumanoidRootPart.CFrame = user.Character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                            local knife_remote = user.Backpack.Knife.Events.KnifeStabbed or user.Character.Knife.Events.KnifeStabbed
-                            knife_remote:FireServer()
+                            character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
+                            print("Character Moved")
+                            user_character.Knife.Events.KnifeStabbed:FireServer()
                         end
 
-                        task.wait(0.05)
+                        task.wait(0.01)
                     end
                 end
             end)
