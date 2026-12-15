@@ -1492,18 +1492,21 @@ local function doAction(values, clicks)
                     if player.Character and player:GetAttribute("Alive") then
                     if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
                         user.Character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
+                        print("Equiped")
                     end
 
-                    local knife_remote = user.Backpack.Knife.Events.KnifeStabbed or user.Character.Knife.Events.KnifeStabbed
+                    print("Stabbed")
 
                     if user.Character or user.CharacterAdded:Wait() then
+                        print("Remote Fired")
                         player.HumanoidRootPart.CFrame = user.Character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
+                        local knife_remote = user.Backpack.Knife.Events.KnifeStabbed or user.Character.Knife.Events.KnifeStabbed
                         knife_remote:FireServer()
                     end
 
                     task.wait(0.05)
                 end
-                until player:GetAttribute("Alive") ~= true
+                until player:GetAttribute("Alive") == false
             end)
         else
             selectionNotice("Selection required", "Please select a player currently in the server.")
