@@ -1424,24 +1424,16 @@ end
 
 local function createAfkView()
     local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
-    local white, soft = rgb(248, 247, 255), rgb(191, 186, 218)
-    local mint, lilac = rgb(125, 240, 197), rgb(193, 169, 255)
-    local ink, tile = rgb(24, 22, 43), rgb(49, 45, 76)
+    local white, soft = rgb(246, 248, 250), rgb(174, 181, 192)
+    local mint, lilac = rgb(135, 240, 208), rgb(198, 187, 255)
+    local ink, tile = rgb(14, 15, 18), rgb(30, 32, 38)
     local gui = make("ScreenGui", Window.ScreenGui.Parent, {
         Name = "AreumAFK", ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
         DisplayOrder = Window.ScreenGui.DisplayOrder + 10, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     local bg = make("Frame", gui, {
-        Size = scale(1, 1), BackgroundColor3 = white, BackgroundTransparency = 1,
+        Size = scale(1, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 1,
         BorderSizePixel = 0, Active = true, ClipsDescendants = true,
-    })
-    local gradient = make("UIGradient", bg, {
-        Rotation = 30,
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, rgb(55, 39, 93)),
-            ColorSequenceKeypoint.new(0.52, rgb(15, 15, 32)),
-            ColorSequenceKeypoint.new(1, rgb(21, 54, 65)),
-        }),
     })
     local function round(obj, radius)
         make("UICorner", obj, {CornerRadius = UDim.new(0, radius)})
@@ -1475,58 +1467,157 @@ local function createAfkView()
         return b
     end
 
-    -- The backdrop and ticker move independently of the 0.1-second settings loop.
-    local loops = {}
-    local function drift(object, seconds, reverse, target)
-        if Window.Animations == false then return end
-        local style = reverse and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear
-        local tween = TweenService:Create(object,
-            TweenInfo.new(seconds, style, Enum.EasingDirection.InOut, -1, reverse), target)
-        table.insert(loops, tween)
-        tween:Play()
+    -- Each point moves within a small area. Only neighboring cells share edges.
+    local function createBackdrop()
+        local field = make("Frame", bg, {
+            Name = "Constellation", Size = scale(1, 1), BackgroundTransparency = 1,
+        })
+        local nodes, edges = {}, {}
+        local columns, rows, elapsed, pending = 0, 0, 0, 0
+        local center = Vector2.new(0.5, 0.5)
+        local function connect(a, b)
+            local line = frame(field, 0, 0, 1, 1, rgb(157, 184, 209))
+            line.AnchorPoint = center
+            line.ZIndex = 1
+            edges[#edges + 1] = {a = a, b = b, line = line}
+        end
+
+        local function populate(cols, count)
+            field:ClearAllChildren()
+            table.clear(nodes)
+            table.clear(edges)
+            columns, rows = cols, count
+            local rng = Random.new(1428)
+            for y = 1, rows do
+                for x = 1, columns do
+                    local i = #nodes + 1
+                    local size = rng:NextInteger(2, 4)
+                    local dot = round(frame(field, 0, 0, size, size, i % 7 == 0 and mint or white), 4)
+                    dot.AnchorPoint = center
+                    dot.ZIndex = 2
+                    local point = {
+                        dot = dot, x = x - 0.5 + rng:NextNumber(-0.25, 0.25),
+                        y = y - 0.5 + rng:NextNumber(-0.25, 0.25),
+                        phase = rng:NextNumber(0, math.pi * 2),
+                        speed = rng:NextNumber(0.14, 0.31),
+                    }
+                    nodes[i] = point
+                    if x > 1 then connect(point, nodes[i - 1]) end
+                    if y > 1 then connect(point, nodes[i - columns]) end
+                    if x > 1 and y > 1 then
+                        if rng:NextNumber() < 0.5 then
+                            connect(point, nodes[i - columns - 1])
+                        else
+                            connect(nodes[i - 1], nodes[i - columns])
+                        end
+                    end
+                end
+            end
+        end
+
+        local function draw()
+            local size = bg.AbsoluteSize
+            if size.X < 1 or size.Y < 1 then return end
+            local spacing = math.clamp(math.sqrt(size.X * size.Y / 64), 100, 260)
+            local cols = math.clamp(math.round(size.X / spacing), 3, 12)
+            local count = math.clamp(math.round(size.Y / spacing), 3, 10)
+            if cols ~= columns or count ~= rows then populate(cols, count) end
+            local width, height = size.X / cols, size.Y / count
+            local opacity = 1 - bg.BackgroundTransparency
+            for _, point in ipairs(nodes) do
+                local t = elapsed * point.speed + point.phase
+                point.px = (point.x + 0.26 * math.cos(t)) * width
+                point.py = (point.y + 0.26 * math.sin(t * 1.17)) * height
+                point.dot.Position = offset(point.px, point.py)
+                point.dot.BackgroundTransparency = 1 - opacity * (0.66 + 0.20 * math.sin(t * 2))
+            end
+            local radius = 1.55 * math.max(width, height)
+            for _, edge in ipairs(edges) do
+                local a, b, line = edge.a, edge.b, edge.line
+                local dx, dy = b.px - a.px, b.py - a.py
+                local length = math.sqrt(dx * dx + dy * dy)
+                local visible = length < radius
+                if line.Visible ~= visible then line.Visible = visible end
+                if visible then
+                    line.Position = offset(a.px + dx / 2, a.py + dy / 2)
+                    line.Size = offset(length, 1)
+                    line.Rotation = math.deg(math.atan2(dy, dx))
+                    line.BackgroundTransparency = 1 - opacity * 0.42 * (1 - length / radius)
+                end
+            end
+        end
+
+        local render
+        if Window.Animations then
+            render = game:GetService("RunService").PreRender:Connect(function(dt)
+                pending += dt
+                if pending < 1 / 30 then return end
+                elapsed += math.min(pending, 0.1)
+                pending = 0
+                draw()
+            end)
+        else
+            bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw)
+            bg:GetPropertyChangedSignal("BackgroundTransparency"):Connect(draw)
+        end
+        draw()
+        return function()
+            if render then render:Disconnect() end
+        end
     end
-    drift(gradient, 14, true, {Rotation = 72, Offset = Vector2.new(0.12, -0.08)})
-    local dust = make("Frame", bg, {BackgroundTransparency = 1, Size = scale(1, 1.1)})
-    local rng = Random.new(1428)
-    for i = 1, 44 do
-        local d = rng:NextInteger(2, 5)
-        local dot = round(frame(dust, 0, 0, d, d, i % 3 == 0 and mint or lilac), 5)
-        dot.Position = scale(rng:NextNumber(), rng:NextNumber())
-        dot.BackgroundTransparency = rng:NextNumber(0.55, 0.89)
+    local clearBackdrop = createBackdrop()
+    local function outline(object, color, transparency)
+        return make("UIStroke", object, {
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+            Color = color, Transparency = transparency, Thickness = 1,
+        })
     end
-    drift(dust, 13, true, {Position = scale(0, -0.09)})
 
     local body = make("CanvasGroup", bg, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.55),
-        BackgroundTransparency = 1, GroupTransparency = 1,
+        BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 5,
     })
     local fit = make("UIScale", body, {Scale = 1})
     local intro = frame(body, 0, 0, 520, 132)
-    text(intro, "A R E U M    /    " .. activePlan:upper(), 0, 0, 520, 22, 13, soft)
-    local title = text(intro, "", 0, 23, 520, 64, 46, white, Enum.Font.GothamBlack)
-    local strip = frame(intro, 0, 95, 520, 35, rgb(60, 49, 94))
+    local brand = round(frame(intro, 143, 1, 234, 28, ink), 14)
+    outline(brand, white, 0.83)
+    local indicator = round(frame(brand, 17, 10, 8, 8, mint), 4)
+    text(brand, "A R E U M    /    " .. activePlan:upper(), 24, 0, 196, 28, 13, white)
+    local title = text(intro, "", 0, 30, 520, 62, 44, white, Enum.Font.GothamBold)
+    title.TextStrokeColor3 = rgb(0, 0, 0)
+    title.TextStrokeTransparency = 0.3
+    local strip = frame(intro, 0, 95, 520, 35, rgb(8, 11, 12))
+    frame(intro, 0, 94, 520, 1, mint).BackgroundTransparency = 0.67
+    frame(intro, 0, 130, 520, 1, mint).BackgroundTransparency = 0.67
     strip.ClipsDescendants = true
     local track = frame(strip, -150, 0, 750, 35)
     for i = 0, 4 do
-        text(track, "AFK MODE", i * 150, 0, 128, 35, 15, lilac, Enum.Font.GothamBold)
+        text(track, "AFK MODE", i * 150, 0, 128, 35, 14, mint, Enum.Font.GothamBold)
         round(frame(track, i * 150 + 135, 14, 7, 7, mint), 4)
     end
-    drift(track, 3.2, false, {Position = offset(0, 0)})
+    local ticker
+    if Window.Animations then
+        ticker = TweenService:Create(track, TweenInfo.new(4.5, Enum.EasingStyle.Linear,
+            Enum.EasingDirection.InOut, -1), {Position = offset(0, 0)})
+        ticker:Play()
+    end
 
     local stats = frame(body, 0, 148, 520, 92)
     local counters = {}
     for i, spec in ipairs({{"CoinsGained", "Coins Gained"}, {"XPGained", "XP Gained"}, {"RoundsWon", "Rounds Won"}}) do
-        local card = round(frame(stats, (i - 1) * 176, 0, 168, 92, ink), 16)
-        text(card, spec[2], 0, 12, 168, 22, 15, soft)
-        counters[spec[1]] = text(card, "0", 5, 35, 158, 44, 28, white, Enum.Font.GothamBold)
+        local card = round(frame(stats, (i - 1) * 176 + 1, 1, 166, 90, ink), 13)
+        outline(card, white, 0.85)
+        text(card, spec[2], 0, 10, 166, 22, 15, soft)
+        counters[spec[1]] = text(card, "0", 4, 33, 158, 44, 30, white, Enum.Font.GothamBold)
     end
 
-    local controls = round(frame(body, 0, 258, 520, 244, ink), 20)
+    local controls = round(frame(body, 0, 258, 520, 244, ink), 16)
+    outline(controls, white, 0.84)
     local toggle = button(controls, "", 16, 16, 488, 54, ink, mint, function()
         runtime.Set("autofarm_process", not parameters.autofarm_process)
     end)
     local hint = text(controls, "Autofarm strategy", 12, 76, 496, 34, 15, soft)
-    local choices = {}
+    local choices, borders = {}, {}
     for row, id in ipairs({"autofarm_mode", "autofarm_mode_premium"}) do
         local entry = entries[id]
         local y = 114 + (row - 1) * 60
@@ -1540,14 +1631,17 @@ local function createAfkView()
                 hint.Text, hint.TextColor3 = "Autofarm strategy", soft
                 runtime.Set(id, option)
             end)
-            if entry.locked then choice.TextColor3 = rgb(164, 157, 189) end
+            choice.TextSize = 15
+            if entry.locked then choice.TextColor3 = rgb(154, 158, 168) end
+            borders[option] = outline(choice, mint, 1)
             choices[option] = choice
         end
     end
-    local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, ink, lilac, function()
+    local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, white, rgb(22, 23, 27), function()
         runtime.Set("afk_mode", false)
     end)
-    leave.TextSize = 21
+    leave.TextSize = 19
+    outline(leave, white, 0.73)
 
     local function layout()
         local size = bg.AbsoluteSize
@@ -1563,20 +1657,30 @@ local function createAfkView()
     bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
     layout()
 
+    local function tint(object, property, value)
+        if Window.Animations and not leaving then
+            animate(object, 0.22, {[property] = value})
+        else
+            object[property] = value
+        end
+    end
     local lastOn, lastStrategy
     local function refresh()
         local on = parameters.autofarm_process == true
         if lastOn ~= on then
             lastOn = on
             title.Text = on and "AUTO FARM IS ON" or "AUTO FARM IS OFF"
-            title.TextColor3 = on and mint or white
+            tint(title, "TextColor3", on and mint or white)
+            tint(indicator, "BackgroundColor3", on and mint or soft)
             toggle.Text = on and "Stop Auto Farm" or "Enable Auto Farm"
-            toggle.BackgroundColor3 = on and rgb(255, 167, 182) or mint
+            tint(toggle, "BackgroundColor3", on and rgb(255, 169, 170) or mint)
         end
         if lastStrategy ~= parameters.autofarm_strategy then
             lastStrategy = parameters.autofarm_strategy
             for option, b in pairs(choices) do
-                b.BackgroundColor3 = option == lastStrategy and rgb(102, 75, 181) or tile
+                local selected = option == lastStrategy
+                tint(b, "BackgroundColor3", selected and rgb(22, 51, 45) or tile)
+                tint(borders[option], "Transparency", selected and 0.18 or 1)
             end
         end
         for key, label in pairs(counters) do
@@ -1619,7 +1723,8 @@ local function createAfkView()
     end
     function view.destroy()
         revision += 1
-        for _, tween in ipairs(loops) do tween:Cancel() end
+        clearBackdrop()
+        if ticker then ticker:Cancel() end
         gui:Destroy()
     end
     function view.update(enabled)
