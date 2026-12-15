@@ -2508,9 +2508,59 @@ local function createCoinTracker()
     local baseSpeed = 16
     local label, labelChanged, lastCount
     local root, container, target, tween, touch, completed
-    local lastPickup, arrived, speed, destination, touched
-    local ignored = setmetatable({}, {__mode = "k"})
+    local lastPickup, arrived, speed, destination, contact, confirmed
     local running = false
+    local collected = setmetatable({}, {__mode = "k"})
+    local retryAfter = setmetatable({}, {__mode = "k"})
+    local roundContainer, pendingCoin, pendingUntil
+    local simulation, addedPart
+    local originalCollision = {}
+
+    local function alive()
+        return player:GetAttribute("Alive") == true
+    end
+
+    -- Only the local avatar is affected. Restore normal floor contact between moves.
+    local function restoreCollision()
+        if simulation then simulation:Disconnect() end
+        if addedPart then addedPart:Disconnect() end
+        simulation, addedPart = nil, nil
+        for part, previous in pairs(originalCollision) do
+            if part.Parent then part.CanCollide = previous end
+        end
+        table.clear(originalCollision)
+    end
+
+    local function beginTravel(character)
+        local function track(part)
+            if part:IsA("BasePart") and originalCollision[part] == nil then
+                originalCollision[part] = part.CanCollide
+            end
+        end
+        addedPart = character.DescendantAdded:Connect(track)
+        for _, part in ipairs(character:GetDescendants()) do track(part) end
+        local function step()
+            if stopped or not running or not alive() or player.Character ~= character
+                or not root or root.Parent ~= character then
+                restoreCollision()
+                return
+            end
+            for part, previous in pairs(originalCollision) do
+                if not part:IsDescendantOf(character) then
+                    if part.Parent then part.CanCollide = previous end
+                    originalCollision[part] = nil
+                elseif part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+            -- Do not carry falling or sideways momentum into the next landing.
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+        simulation = game:GetService("RunService").PreSimulation:Connect(step)
+        step()
+    end
+
 
     local function getLabel()
         local node = playerGui
@@ -2544,13 +2594,22 @@ local function createCoinTracker()
             tween:Cancel()
             tween:Destroy()
         end
-        touch, completed, tween, target, arrived, destination, touched = nil, nil, nil, nil, nil, nil, false
+        restoreCollision()
+        touch, completed, tween, target = nil, nil, nil, nil
+        arrived, destination, contact, confirmed = nil, nil, nil, false
     end
 
     local function resetRoute()
         cancelMove()
         root, container, lastPickup = nil, nil, nil
-        table.clear(ignored)
+        pendingCoin, pendingUntil = nil, nil
+    end
+
+    local function resetRound()
+        resetRoute()
+        roundContainer = nil
+        table.clear(collected)
+        table.clear(retryAfter)
     end
 
     local function stop()
@@ -2558,15 +2617,25 @@ local function createCoinTracker()
         resetRoute()
     end
 
+    -- Losing Alive pauses this round without changing the saved toggle.
+    local aliveChanged = player:GetAttributeChangedSignal("Alive"):Connect(function()
+        if not alive() then
+            running = false
+            resetRound()
+        end
+    end)
+    local removing = player.CharacterRemoving:Connect(stop)
+
     local function finish(count)
-        if not running then return end
+        if not running or not alive() then return end
         stop()
         runtime.Set("autofarm_process", false)
         local callback = runtime.finished_collecting
+        local total = runtime.all_session_coins_collected
         if type(callback) == "function" then
             task.spawn(function()
                 if stopped then return end
-                local ok, err = pcall(callback, count, runtime.all_session_coins_collected)
+                local ok, err = pcall(callback, count, total)
                 if not ok then warn("[Areum] finished_collecting: " .. tostring(err)) end
             end)
         end
@@ -2583,20 +2652,26 @@ local function createCoinTracker()
         if before and count > before then
             runtime.all_session_coins_collected += count - before
             runtime.Stats.CoinsGained = runtime.all_session_coins_collected
-            if running then
+            if running and alive() then
                 local now = os.clock()
-                lastPickup = arrived or now
-                if target and root and (arrived or (root.Position - target.Position).Magnitude <= 5) then
-                    ignored[target] = now + 2
-                    cancelMove()
+                if target and not confirmed and root and (contact or arrived
+                    or (root.Position - target.Position).Magnitude <= 4) then
+                    collected[target] = true
+                    confirmed = true
+                    lastPickup = contact or arrived or now
+                elseif pendingCoin and now <= pendingUntil then
+                    collected[pendingCoin] = true
+                    pendingCoin, pendingUntil = nil, nil
+                    lastPickup = lastPickup or now
                 end
             end
         elseif before and count < before then
-            resetRoute()
+            resetRound()
         end
-        if running and count >= parameters.farm_coin_amount then finish(count) end
+        if running and alive() and count >= parameters.farm_coin_amount then finish(count) end
         return count
     end
+
 
     local function observeBag()
         if not label or not label:IsDescendantOf(playerGui) then
@@ -2612,7 +2687,7 @@ local function createCoinTracker()
         local best, shortest = nil, math.huge
         for _, coin in ipairs(container:GetChildren()) do
             if coin.Name ~= "Coin_Server" or not coin:IsA("BasePart") then continue end
-            if ignored[coin] and ignored[coin] > now then continue end
+            if collected[coin] or (retryAfter[coin] or 0) > now then continue end
             local distance = (root.Position - coin.Position).Magnitude
             if distance < shortest then best, shortest = coin, distance end
         end
@@ -2627,72 +2702,102 @@ local function createCoinTracker()
         tween = moving
         if coin.CanTouch then
             touch = coin.Touched:Connect(function(part)
-                if tween ~= moving or arrived or not player.Character then return end
+                if tween ~= moving or contact or not player.Character then return end
                 if part:IsDescendantOf(player.Character) then
-                    arrived, touched = os.clock(), true
-                    moving:Cancel()
+                    -- Contact starts the delay but must not cut the tween short.
+                    contact = os.clock()
+                    lastPickup = contact
                 end
             end)
         end
         completed = moving.Completed:Connect(function(state)
-            if tween == moving and state == Enum.PlaybackState.Completed then
-                arrived = arrived or os.clock()
+            if tween ~= moving then return end
+            if state ~= Enum.PlaybackState.Completed or not alive() or not running
+                or not root or root.Parent ~= player.Character then
+                cancelMove()
+                return
             end
+            local endpoint = coin.Parent == container and coin.Position or destination
+            if (endpoint - destination).Magnitude > 0.1 and not confirmed then
+                cancelMove()
+                return
+            end
+            root.CFrame = root.CFrame + (destination - root.Position)
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            arrived = os.clock()
+            restoreCollision()
         end)
+        beginTravel(player.Character)
         moving:Play()
     end
 
     local function update(values)
         local enabled = activePlan == "Premium" and values.autofarm_process
-            and values.autofarm_mode == "Tween to Coins"
-        if not enabled and running then stop() end
-        running = enabled == true
-        local count = observeBag()
-        if not running then return end
+            and values.autofarm_mode == "Tween to Coins" and not values.stay_in_lobby
         local character = player.Character
         local current = character and character:FindFirstChild("HumanoidRootPart")
-        local human = character and character:FindFirstChildOfClass("Humanoid")
-        if not count or not current or not human or human.Health <= 0
-            or player:GetAttribute("Alive") == false or values.stay_in_lobby then
-            if root then resetRoute() end
+        if not enabled or not alive() or not current or not current:IsDescendantOf(workspace) then
+            if running then stop() end
+            observeBag()
             return
         end
+
         local folder = getContainer()
-        if current ~= root or folder ~= container then
-            resetRoute()
-            root, container = current, folder
+        if not folder then
+            if running then stop() end
+            observeBag()
+            return
         end
-        if not folder then return end
+        if folder ~= roundContainer then
+            resetRound()
+            roundContainer = folder
+        elseif current ~= root then
+            resetRoute()
+        end
+        root, container = current, folder
+        running = true
+        local count = observeBag()
+        if not running or not root then return end
+        if not count then stop() return end
 
         local now = os.clock()
         local rate = baseSpeed * math.clamp(tonumber(values.tween_speed) or 1, 0.5, 3)
         if target then
             if arrived then
-                -- A real touch starts the distance delay immediately. Allow for late contact on tween completion.
-                if not touched and now - arrived < 0.25 and target.Parent == folder then return end
-                ignored[target] = now + 2
-                lastPickup = arrived
+                -- Wait briefly for a delayed label update, then retry a missed pickup later.
+                if not confirmed and not contact and now - arrived < 0.25 then return end
+                if not confirmed then
+                    pendingCoin, pendingUntil = target, now + 0.75
+                    retryAfter[target] = now + 1
+                end
+                if contact or confirmed then lastPickup = contact or arrived end
                 cancelMove()
-            elseif target.Parent ~= folder or speed ~= rate or (target.Position - destination).Magnitude > 1 then
+            elseif not confirmed and not contact and target.Parent ~= folder then
+                cancelMove()
+            elseif not confirmed and (speed ~= rate or (target.Position - destination).Magnitude > 0.1) then
                 cancelMove()
             else
                 return
             end
         end
-
         local coin, distance = nearest(now)
         if not coin then return end
-        if lastPickup and now - lastPickup < distance / 50 then return end
+        local waitTime = distance / 25
+        if lastPickup and now - lastPickup < waitTime then return end
         travel(coin, distance, rate)
     end
 
     local function cleanup()
         stop()
+        aliveChanged:Disconnect()
+        removing:Disconnect()
         if labelChanged then labelChanged:Disconnect() end
         labelChanged, label = nil, nil
     end
     return update, cleanup, stop
 end
+
 
 local function mainLoop(values, clicks, elapsed)
     updateNavigation(values, clicks)
