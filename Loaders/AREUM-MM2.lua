@@ -872,7 +872,96 @@ local function setFullbright(enabled)
     end
 end
 
+-- Strawberry uses separate assets for each face. Resolve them before changing Lighting.
+local skyRevision = 0
+local strawberryCache
+local function loadStrawberry(revision, commit)
+    if strawberryCache then
+        commit(strawberryCache)
+        return
+    end
+
+    local marketplace = game:GetService("MarketplaceService")
+    local provider = game:GetService("ContentProvider")
+    local resolved, previews = {}, {}
+    local remaining, finished = #skyFaces, false
+    local function current()
+        return not finished and not stopped and skyRevision == revision and not Window.Destroyed
+    end
+
+    local function fetch(uri)
+        local loaded = false
+        local ok = pcall(function()
+            provider:PreloadAsync({uri}, function(_, status)
+                loaded = status == Enum.AssetFetchStatus.Success
+            end)
+        end)
+        return ok and loaded
+    end
+
+    local function finish()
+        if not current() then return end
+        finished = true
+        local missing = {}
+        for _, key in ipairs(skyFaces) do
+            if not resolved[key] then
+                table.insert(missing, key)
+                warn("[AreumUI] Strawberry " .. key .. " could not load: " .. skyPresets.Strawberry[key])
+            end
+        end
+        if #missing > 0 then
+            Window:Notify({
+                Title = "Strawberry unavailable",
+                Description = "Failed to load " .. table.concat(missing, ", ") .. ". Press Apply Skybox to retry.",
+                Icon = "Info", Duration = 7,
+            })
+            return
+        end
+        if not next(previews) then strawberryCache = resolved end
+        commit(resolved)
+        if next(previews) then
+            Window:Notify({
+                Title = "Strawberry preview",
+                Description = "Some faces use lower-resolution Roblox thumbnails. Apply Skybox retries the originals.",
+                Icon = "Info", Duration = 5,
+            })
+        end
+    end
+
+    task.delay(18, finish)
+    for _, key in ipairs(skyFaces) do
+        task.spawn(function()
+            local original = skyPresets.Strawberry[key]
+            local id = original:match("%d+$")
+            local urls = {
+                original,
+                "http://www.roblox.com/asset/?id=" .. id,
+                "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420",
+            }
+            -- A decal container can fetch successfully without being a sky texture.
+            local ok, info = pcall(function()
+                return marketplace:GetProductInfoAsync(tonumber(id), Enum.InfoType.Asset)
+            end)
+            local isDecal = ok and info and info.AssetTypeId == Enum.AssetType.Decal.Value
+            for attempt, uri in ipairs(urls) do
+                if isDecal and attempt < 3 then continue end
+                if not current() then return end
+                local loaded = fetch(uri)
+                if not current() then return end
+                if loaded then
+                    resolved[key] = uri
+                    if attempt == 3 then previews[key] = true end
+                    break
+                end
+            end
+            remaining -= 1
+            if remaining == 0 then finish() end
+        end)
+    end
+end
+
 local function restoreSky()
+    skyRevision += 1
     if sky then
         if originalFaces then
             for key, value in pairs(originalFaces) do
@@ -883,6 +972,27 @@ local function restoreSky()
         end
     end
     sky, originalFaces, appliedFaces = nil, nil, nil
+end
+
+local function commitSky(faces)
+    if sky and sky.Parent ~= Lighting then restoreSky() end
+    if not sky then
+        sky = Lighting:FindFirstChildOfClass("Sky")
+        if sky then
+            originalFaces = {}
+            for _, key in ipairs(skyFaces) do originalFaces[key] = sky[key] end
+        else
+            sky = Instance.new("Sky")
+            sky.Name = "AreumSky"
+        end
+    end
+    appliedFaces = {}
+    for _, key in ipairs(skyFaces) do
+        sky[key] = faces[key]
+        appliedFaces[key] = sky[key]
+    end
+    if not sky.Parent then sky.Parent = Lighting end
+    return true
 end
 
 local function applySky(preset, text)
@@ -907,24 +1017,12 @@ local function applySky(preset, text)
     end
     if not faces then return false end
 
-    if sky and sky.Parent ~= Lighting then restoreSky() end
-    if not sky then
-        sky = Lighting:FindFirstChildOfClass("Sky")
-        if sky then
-            originalFaces = {}
-            for _, key in ipairs(skyFaces) do originalFaces[key] = sky[key] end
-        else
-            sky = Instance.new("Sky")
-            sky.Name = "AreumSky"
-        end
+    skyRevision += 1
+    if preset == "Strawberry" then
+        loadStrawberry(skyRevision, commitSky)
+        return true
     end
-    appliedFaces = {}
-    for _, key in ipairs(skyFaces) do
-        sky[key] = faces[key]
-        appliedFaces[key] = sky[key]
-    end
-    if not sky.Parent then sky.Parent = Lighting end
-    return true
+    return commitSky(faces)
 end
 
 local function setClock(hour)
