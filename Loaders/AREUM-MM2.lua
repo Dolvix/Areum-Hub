@@ -1484,16 +1484,16 @@ local function killPlayer(player: Player, character: Model, user: Player, user_c
             if user_character then 
 
                 task.spawn(function()
-                    for v = 1, 4 do
+                    for v = 1, 2 do
                         user_character.Humanoid:EquipTool(knife)
                         task.wait(0.15)
                         user_character.Knife:Activate()
-                        task.wait(1.85)
+                        task.wait(0.75)
                     end
                 end)
 
                 task.spawn(function()
-                    for i = 1, 30 do
+                    for i = 1, 20 do
                         character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, 0, -2)
                         task.wait(0.1)
                     end
