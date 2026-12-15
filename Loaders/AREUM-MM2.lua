@@ -2635,10 +2635,11 @@ local function createCoinTracker()
     end)
     local removing = player.CharacterRemoving:Connect(stop)
 
+    local pausedAtLimit = false
     local function finish(count)
-        if not running or not alive() then return end
+        if pausedAtLimit or not running or not alive() then return end
+        pausedAtLimit = true
         stop()
-        runtime.Set("autofarm_process", false)
         local callback = runtime.finished_collecting
         local total = runtime.all_session_coins_collected
         if type(callback) == "function" then
@@ -2677,7 +2678,11 @@ local function createCoinTracker()
         elseif before and count < before then
             resetRound()
         end
-        if running and alive() and count >= parameters.farm_coin_amount then finish(count) end
+        if count < parameters.farm_coin_amount then
+            pausedAtLimit = false
+        elseif running and alive() then
+            finish(count)
+        end
         return count
     end
 
@@ -2870,6 +2875,11 @@ local function createCoinTracker()
             return
         end
 
+        -- Keep the toggle on and watch for a bag reset or a higher limit.
+        if pausedAtLimit then
+            observeBag()
+            if pausedAtLimit then return end
+        end
         local folder = getContainer()
         if not folder then
             if running then stop() end
