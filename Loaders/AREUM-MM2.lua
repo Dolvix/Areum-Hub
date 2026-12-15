@@ -771,6 +771,18 @@ local loopThread
 local cancelAutoSave
 local playerIds = {}
 local playerLabels = {}
+local pickerFields = {
+    selected_player = "SelectedUserId",
+    tp_selected_player = "TeleportUserId",
+    spectate_selected_player = "SpectateUserId",
+}
+local pickerConfig = {
+    selected_player = "selectedUserId",
+    tp_selected_player = "teleportUserId",
+    spectate_selected_player = "spectateUserId",
+}
+local navigationSettings = {}
+local updateNavigation, clearNavigation
 
 -- Local visual overrides only. Keep the original values for unload.
 local Lighting = game:GetService("Lighting")
@@ -1524,6 +1536,10 @@ local function stopSession()
     if stopped then return end
     stopped = true
     runtime.Running = false
+    if clearNavigation then
+        clearNavigation()
+        updateNavigation, clearNavigation = nil, nil
+    end
     if afkView then
         afkView.destroy()
         afkView = nil
@@ -1709,7 +1725,241 @@ local function doAction(values, clicks)
 
 end
 
+-- Teleports and spectating only move the local character or its camera.
+local function createNavigation()
+    local me = Players.LocalPlayer
+    local random = Random.new()
+    local cameraState, watchedHumanoid, deathConnection
+    local lastPosition, previousAlive, nextLobbyCheck
+    local activeMode
+
+    local function getRoot(player)
+        local character = player and player.Character
+        if not character or not character:IsDescendantOf(workspace) then return end
+        local human = character:FindFirstChildOfClass("Humanoid")
+        local root = character:FindFirstChild("HumanoidRootPart")
+        if human and human.Health > 0 and root and root:IsA("BasePart") then
+            return root, human
+        end
+    end
+
+    local function findPlayer(id, role)
+        if role then
+            if role == "None" then return nil end
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= me and DetermineRole(player, player.Character) == role and getRoot(player) then
+                    return player
+                end
+            end
+        elseif id and id ~= me.UserId then
+            return Players:GetPlayerByUserId(id)
+        end
+        return nil
+    end
+
+    local function mapKey(value)
+        return tostring(value):lower():gsub("[^%w]", "")
+    end
+
+    local function findMap(selected)
+        for _, map in ipairs(workspace:GetChildren()) do
+            local id = map:GetAttribute("MapID")
+            if id ~= nil and map:IsA("Model") then
+                local label = type(id) == "string" and id:find("%a") and id or map.Name
+                if not selected or mapKey(label) == mapKey(selected) then return map end
+            end
+        end
+    end
+
+    local function spawnPoints(location, lobby)
+        local points = {}
+        local container = location and location:FindFirstChild("Spawns")
+        if not container and lobby then container = location end
+        if container then
+            for _, obj in ipairs(container:GetDescendants()) do
+                if obj:IsA("BasePart") and (container ~= location or obj:IsA("SpawnLocation")
+                    or obj.Name == "Spawn" or obj.Name == "LobbySpawn") then
+                    table.insert(points, obj)
+                end
+            end
+        end
+        if lobby and #points == 0 then
+            for _, obj in ipairs(workspace:GetChildren()) do
+                if obj:IsA("SpawnLocation") or (obj:IsA("BasePart") and obj.Name == "LobbySpawn") then
+                    table.insert(points, obj)
+                end
+            end
+        end
+        return points
+    end
+
+    local function moveTo(destination)
+        local root = getRoot(me)
+        if not root then
+            selectionNotice("Teleport", "Wait for your character to spawn.")
+            return false
+        end
+        local character = me.Character
+        character:PivotTo(destination * root.CFrame:ToObjectSpace(character:GetPivot()))
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        return true
+    end
+
+    local function goToSpawn(location, lobby, stay)
+        local points = spawnPoints(location, lobby)
+        if #points == 0 then
+            selectionNotice("Teleport", "No spawn point is available here.")
+            if stay then runtime.Set("stay_in_lobby", false) end
+            return
+        end
+        local point = points[random:NextInteger(1, #points)]
+        moveTo(point.CFrame + Vector3.new(0, 3, 0))
+    end
+
+    local function rememberDeath()
+        if activePlan == "Premium" and lastPosition then
+            runtime.LastDeathCFrame = lastPosition
+        end
+    end
+
+    local function trackDeath()
+        if activePlan ~= "Premium" then return end
+        local root, human = getRoot(me)
+        local alive = me:GetAttribute("Alive")
+        if previousAlive == true and alive == false then rememberDeath() end
+        previousAlive = alive
+        if not human then return end
+        if watchedHumanoid ~= human then
+            if deathConnection then deathConnection:Disconnect() end
+            watchedHumanoid = human
+            lastPosition = nil
+            deathConnection = human.Died:Connect(rememberDeath)
+        end
+        if alive ~= false then lastPosition = root.CFrame end
+    end
+
+    local function teleport(values, clicks)
+        if clicks.tp_lobby then
+            goToSpawn(workspace:FindFirstChild("Lobby"), true)
+        elseif clicks.tp_map or clicks.tp_selected_map then
+            local selected = clicks.tp_selected_map and values.select_map_tp or nil
+            if selected == "None" then
+                selectionNotice("Teleport", "Please select a map first.")
+                return
+            end
+            local map = findMap(selected)
+            if map then
+                goToSpawn(map, false)
+            else
+                selectionNotice("Teleport", "That map is currently unavailable.")
+            end
+        elseif clicks.tp_player or clicks.tp_role then
+            local role = clicks.tp_role and values.tp_role_select or nil
+            local player = findPlayer(runtime.TeleportUserId, role)
+            local target = getRoot(player)
+            if target then
+                moveTo(target.CFrame * CFrame.new(0, 0, 4))
+            else
+                selectionNotice("Teleport", "Choose an available player or role.")
+            end
+        elseif clicks.tp_death_pos and activePlan == "Premium" then
+            if runtime.LastDeathCFrame then
+                moveTo(runtime.LastDeathCFrame)
+            else
+                selectionNotice("Teleport", "No death position recorded this session.")
+            end
+        end
+    end
+
+    local function restoreCamera()
+        if cameraState then
+            local camera = cameraState.camera
+            local subject = cameraState.subject
+            if not subject or not subject.Parent or cameraState.localSubject then
+                subject = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+            end
+            if camera.Parent then
+                if subject then camera.CameraSubject = subject end
+                camera.CameraType = cameraState.kind
+            end
+        end
+        cameraState, activeMode, runtime.SpectatingUserId = nil, nil, nil
+    end
+
+    local function spectate(values)
+        if values.spectate and values.spectate_role then
+            local rejected = activeMode == "spectate_role" and "spectate" or "spectate_role"
+            runtime.Set(rejected, false)
+            selectionNotice("Spectate", "Turn off the current spectate mode before switching.")
+        end
+        local mode = values.spectate and "spectate" or (values.spectate_role and "spectate_role")
+        if not mode then
+            if cameraState then restoreCamera() end
+            return
+        end
+        local role = mode == "spectate_role" and values.spectate_role_select or nil
+        local player = findPlayer(runtime.SpectateUserId, role)
+        local _, human = getRoot(player)
+        if not human then
+            runtime.Set(mode, false)
+            restoreCamera()
+            selectionNotice("Spectate", "Choose an available player or role.")
+            return
+        end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        if cameraState and cameraState.camera ~= camera then restoreCamera() end
+        if not cameraState then
+            local subject = camera.CameraSubject
+            cameraState = {camera = camera, kind = camera.CameraType, subject = subject,
+                localSubject = subject and me.Character and subject:IsDescendantOf(me.Character)}
+        end
+        activeMode, runtime.SpectatingUserId = mode, player.UserId
+        if camera.CameraType ~= Enum.CameraType.Custom then camera.CameraType = Enum.CameraType.Custom end
+        if camera.CameraSubject ~= human then camera.CameraSubject = human end
+    end
+
+    local function update(values, clicks)
+        trackDeath()
+        spectate(values)
+        if values.stay_in_lobby then
+            if clicks.tp_map or clicks.tp_selected_map or clicks.tp_role or clicks.tp_player or clicks.tp_death_pos then
+                selectionNotice("Teleport", "Disable Stay In Lobby before leaving the lobby.")
+            end
+            local root = getRoot(me)
+            if root and (clicks.tp_lobby or not nextLobbyCheck or os.clock() >= nextLobbyCheck) then
+                local lobby = workspace:FindFirstChild("Lobby")
+                local inside = false
+                if lobby and lobby:IsA("Model") and nextLobbyCheck then
+                    local box, size = lobby:GetBoundingBox()
+                    local pos = box:PointToObjectSpace(root.Position)
+                    inside = math.abs(pos.X) <= size.X/2 + 4 and math.abs(pos.Z) <= size.Z/2 + 4
+                        and math.abs(pos.Y) <= size.Y/2 + 10
+                elseif nextLobbyCheck then
+                    for _, point in ipairs(spawnPoints(lobby, true)) do
+                        if (root.Position - point.Position).Magnitude < 75 then inside = true break end
+                    end
+                end
+                if clicks.tp_lobby or not inside then goToSpawn(lobby, true, true) end
+                nextLobbyCheck = os.clock() + 1
+            end
+        else
+            nextLobbyCheck = nil
+            teleport(values, clicks)
+        end
+    end
+
+    local function clear()
+        if deathConnection then deathConnection:Disconnect() end
+        restoreCamera()
+        runtime.TeleportUserId, runtime.SpectateUserId, runtime.LastDeathCFrame = nil, nil, nil
+    end
+    return update, clear
+end
+
 local function mainLoop(values, clicks, elapsed)
+    updateNavigation(values, clicks)
     refreshRole()
     if clicks.kill_player or clicks.kill_role or clicks.kill_everyone then doAction(values, clicks) end
     if values.afk_mode and not afkView then afkView = createAfkView() end
@@ -1720,6 +1970,7 @@ end
 local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects = createLocalEffects()
+    updateNavigation, clearNavigation = createNavigation()
     runtime.Running = true
     loopThread = task.spawn(function()
         while runtime.Running do
@@ -1748,6 +1999,7 @@ local premiumIds = {
     gun_trap_range = true,
     anti_kick = true,
     safe_noclip = true,
+    tp_death_pos = true,
 }
 
 local function premiumLocked(id, title)
@@ -1905,9 +2157,8 @@ local function syncEntry(entry)
         end
     end
     parameters[entry.id] = value
-    if entry.id == "selected_player" then
-        runtime.SelectedUserId = playerIds[value]
-    end
+    local field = pickerFields[entry.id]
+    if field then runtime[field] = playerIds[value] end
 end
 
 local function setting(tab, id, kind, options)
@@ -2035,6 +2286,8 @@ local function captureConfig()
         values = values,
         activeStrategy = parameters.autofarm_strategy,
         selectedUserId = runtime.SelectedUserId,
+        teleportUserId = runtime.TeleportUserId,
+        spectateUserId = runtime.SpectateUserId,
         window = positionOf(Window.MainFrame),
         launcher = positionOf(Window.MobileButton)
     }
@@ -2043,6 +2296,10 @@ end
 -- Validate the entire record before changing a single control.
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
+    -- Existing profiles may predate the Teleports tab.
+    for id in pairs(navigationSettings) do
+        if config.values[id] == nil then config.values[id] = entries[id].options.Default end
+    end
     -- Profiles created before the Visuals tab have no entries for its controls.
     for id in pairs(visualSettings) do
         if config.values[id] == nil then config.values[id] = entries[id].options.Default end
@@ -2055,9 +2312,10 @@ local function validateConfig(config)
     for _, entry in ipairs(settings) do
         local value = config.values[entry.id]
         local kind = entry.kind
-        if entry.id == "selected_player" then
+        if pickerConfig[entry.id] then
+            local userId = config[pickerConfig[entry.id]]
             assert(type(value) == "string")
-            assert(config.selectedUserId == nil or type(config.selectedUserId) == "number")
+            assert(userId == nil or type(userId) == "number")
         elseif kind == "Toggle" then
             assert(type(value) == "boolean")
         elseif kind == "Slider" then
@@ -2094,9 +2352,10 @@ local function applyConfig(config)
             entry.savedValue = value
             continue
         end
-        if entry.id == "selected_player" then
-            if config.selectedUserId then
-                value = playerLabels[config.selectedUserId] or "None"
+        if pickerConfig[entry.id] then
+            local userId = config[pickerConfig[entry.id]]
+            if userId then
+                value = playerLabels[userId] or "None"
             elseif not playerIds[value] then
                 value = "None"
             end
@@ -2690,40 +2949,37 @@ end
 
 -- Player picker ------------------------------------------------------------
 -- Names are presentation only. Configs store the numeric UserId separately.
-local function createPlayerPicker(tab)
-    local options = {
+local function refreshPlayerPickers(leaving)
+    if stopped then return end
+    local names = {}
+    table.clear(playerIds)
+    table.clear(playerLabels)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Players.LocalPlayer and player ~= leaving then
+            local label = player.DisplayName .. " | @" .. player.Name
+            playerIds[label] = player.UserId
+            playerLabels[player.UserId] = label
+            table.insert(names, label)
+        end
+    end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    table.insert(names, 1, "None")
+    for id, field in pairs(pickerFields) do
+        local entry = entries[id]
+        local selectedId = runtime[field]
+        entry.options.Items = names
+        entry.control:Refresh(names)
+        entry.control:Set(playerLabels[selectedId] or "None", true)
+        syncEntry(entry)
+    end
+end
+
+local function createPlayerPicker(tab, id)
+    setting(tab, id or "selected_player", "Dropdown", {
         Name = "Selected Player",
         Items = {"None"},
         Default = "None",
-    }
-    local picker = setting(tab, "selected_player", "Dropdown", options)
-
-    local function refresh(leaving)
-        if stopped then return end
-        local selectedId = runtime.SelectedUserId
-        local names = {}
-        table.clear(playerIds)
-        table.clear(playerLabels)
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= Players.LocalPlayer and player ~= leaving then
-                local label = player.DisplayName .. " | @" .. player.Name
-                playerIds[label] = player.UserId
-                playerLabels[player.UserId] = label
-                table.insert(names, label)
-            end
-        end
-        table.sort(names, function(a, b) return a:lower() < b:lower() end)
-        table.insert(names, 1, "None")
-        options.Items = names
-        picker:Refresh(names)
-        picker:Set(playerLabels[selectedId] or "None", true)
-        syncEntry(entries.selected_player)
-    end
-
-    -- PlayerRemoving can fire before GetPlayers stops returning that player.
-    Window:_connect(Players.PlayerAdded, function() refresh(nil) end)
-    Window:_connect(Players.PlayerRemoving, refresh)
-    refresh(nil)
+    })
 end
 
 -- General controls ---------------------------------------------------------
@@ -3032,6 +3288,7 @@ end
 
 -- Build Teleports
 local function buildTeleportsTab(Teleports)
+    local first = #settings + 1
 
     Teleports:CreateSection("Teleports | Maps & Locations")
 
@@ -3055,11 +3312,11 @@ local function buildTeleportsTab(Teleports)
 
     Teleports:CreateSection("Teleports | Players")
 
-    createPlayerPicker(Teleports)
+    createPlayerPicker(Teleports, "tp_selected_player")
     actionButton(Teleports, "tp_player", "Teleport To Player")
 
     setting(Teleports, "tp_role_select", "Dropdown", {
-        Name = "Fling Role",
+        Name = "Teleport Role",
         Items = {"None", "Murderer", "Sheriff"},
 
         Default = "None",
@@ -3069,25 +3326,36 @@ local function buildTeleportsTab(Teleports)
 
     Teleports:CreateSection("Teleports | Spectate")
 
-    createPlayerPicker(Teleports)
+    createPlayerPicker(Teleports, "spectate_selected_player")
 
     setting(Teleports, "spectate", "Toggle", {
         Name = "Spectate Player",
         Default = false,
     })
 
+    local roleLabel
     setting(Teleports, "spectate_role_select", "Dropdown", {
-        Name = "Fling Role",
+        Name = "Spectate Role",
         Items = {"None", "Murderer", "Sheriff"},
-
         Default = "None",
+        Callback = function(role)
+            if roleLabel then
+                roleLabel.Text = role == "None" and "Spectate Selected Role" or "Spectate " .. role
+            end
+        end,
     })
-    local selected_spectate_role = nil -- This should say what role did player chose to spectate
     setting(Teleports, "spectate_role", "Toggle", {
-        Name = `Spectate Player {selected_spectate_role}`,
+        Name = "Spectate Selected Role",
         Default = false,
     })
-
+    -- Version 415 does not expose a label setter on toggle controls.
+    for _, item in ipairs(Teleports.Page:GetDescendants()) do
+        if item:IsA("TextLabel") and item.Text == "Spectate Selected Role" then
+            roleLabel = item
+            break
+        end
+    end
+    for index = first, #settings do navigationSettings[settings[index].id] = true end
 end
 
 -- Keep the Home summary synchronized with changes made on Appearance.
@@ -3250,6 +3518,7 @@ local function buildInterface(AreumUI)
     local General = Window:CreateTab("General", "Code")
     local PlayerTab = Window:CreateTab("Player", "User")
     local Visuals = Window:CreateTab("Visuals", "Folder")
+    local Teleports = Window:CreateTab("Teleports", "Menu")
     local Appearance = Window:CreateTab("Appearance", "Sun")
     local Settings = Window:CreateTab("Settings", "Settings")
 
@@ -3259,6 +3528,10 @@ local function buildInterface(AreumUI)
     buildGeneral(General)
     buildPlayerTab(PlayerTab)
     buildVisuals(Visuals)
+    buildTeleportsTab(Teleports)
+    Window:_connect(Players.PlayerAdded, function() refreshPlayerPickers(nil) end)
+    Window:_connect(Players.PlayerRemoving, refreshPlayerPickers)
+    refreshPlayerPickers(nil)
 
     stage("Interface", "Applying appearance")
     buildAppearance(Appearance, AreumUI, Home, status)
