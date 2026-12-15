@@ -3027,8 +3027,67 @@ local function buildVisuals(Visuals)
         Name = "Death Screen Hidden",
         Default = false,
     })
-
     
+end
+
+-- Build Teleports
+local function buildTeleportsTab(Teleports)
+
+    Teleports:CreateSection("Teleports | Maps & Locations")
+
+    actionButton(Teleports, "tp_lobby", "Teleport To Lobby")
+    actionButton(Teleports, "tp_map", "Teleport To Current Map")
+
+    setting(Teleports, "select_map_tp", "Dropdown", {
+        Name = "Selected Map",
+        Items = {"None", "Factory", "Workplace", "House 2", "Mansion 2", "Research Facility", "Hospital 3", "Bio Lab", "Hotel 2", "Bank 2", "Mil Base", "Office 3", "Police Station"},
+
+        Default = "None",
+    })
+
+    actionButton(Teleports, "tp_selected_map", "Teleport To Map")
+    actionButton(Teleports, "tp_death_pos", "Teleport To Death Position ⭐")
+
+    setting(Teleports, "stay_in_lobby", "Toggle", {
+        Name = "Stay In Lobby",
+        Default = false,
+    })
+
+    Teleports:CreateSection("Teleports | Players")
+
+    createPlayerPicker(Teleports)
+    actionButton(Teleports, "tp_player", "Teleport To Player")
+
+    setting(Teleports, "tp_role_select", "Dropdown", {
+        Name = "Fling Role",
+        Items = {"None", "Murderer", "Sheriff"},
+
+        Default = "None",
+    })
+
+    actionButton(Teleports, "tp_role", "Teleport To Role")
+
+    Teleports:CreateSection("Teleports | Spectate")
+
+    createPlayerPicker(Teleports)
+
+    setting(Teleports, "spectate", "Toggle", {
+        Name = "Spectate Player",
+        Default = false,
+    })
+
+    setting(Teleports, "spectate_role_select", "Dropdown", {
+        Name = "Fling Role",
+        Items = {"None", "Murderer", "Sheriff"},
+
+        Default = "None",
+    })
+    local selected_spectate_role = nil -- This should say what role did player chose to spectate
+    setting(Teleports, "spectate_role", "Toggle", {
+        Name = `Spectate Player {selected_spectate_role}`,
+        Default = false,
+    })
+
 end
 
 -- Keep the Home summary synchronized with changes made on Appearance.
