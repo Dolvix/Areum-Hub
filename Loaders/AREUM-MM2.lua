@@ -1475,6 +1475,29 @@ local function selectionNotice(title, description)
     })
 end
 
+local function killPlayer(player: Player, character: Model, user: Player, user_character: Model)
+    task.spawn(function()
+        if player:GetAttribute("Alive") == true and player.Character then
+            
+            local knife = user.Backpack:FindFirstChild("Knife") or user.Character:FindFirstChild("Knife")
+
+            if user_character then
+                task.spawn(function()
+                    for i = 1, 300 do
+                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
+                        user_character.Humanoid:EquipTool(knife)
+                        user_character.Knife:Activate()
+                        task.wait(0.01)
+                    end
+                end)
+            end
+            
+        else
+            selectionNotice("Player is already Dead", "Please select a player currently alive.")
+        end
+    end)
+end
+
 local function doAction(values, clicks)
     if runtime.LocalRole ~= "Murderer" then
         selectionNotice("Murderer required", "You must be the Murderer to use this function.")
@@ -1489,24 +1512,7 @@ local function doAction(values, clicks)
         local character = player.Character
         local user_character = user.Character or user.CharacterAdded:Wait()
         if player and player ~= Players.LocalPlayer then
-            task.spawn(function()
-                    while player:GetAttribute("Alive") == true do
-                        
-                        if player.Character and player:GetAttribute("Alive") then
-                        if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                            user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                        end
-
-
-                        if user_character then
-                            character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                            user_character.Knife:Activate()
-                        end
-
-                        task.wait(0.01)
-                    end
-                end
-            end)
+            killPlayer(player, character, user, user_character)
         else
             selectionNotice("Selection required", "Please select a player currently in the server.")
         end
@@ -1534,24 +1540,7 @@ local function doAction(values, clicks)
                     local character = player.Character
                     local user_character = user.Character or user.CharacterAdded:Wait()
                     if player and player ~= Players.LocalPlayer then
-                        task.spawn(function()
-                                while player:GetAttribute("Alive") == true do
-                                    
-                                    if player.Character and player:GetAttribute("Alive") then
-                                    if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                                        user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                                    end
-
-
-                                    if user_character then
-                                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                                        user_character.Knife:Activate()
-                                    end
-
-                                    task.wait(0.01)
-                                end
-                            end
-                        end)
+                        killPlayer(player, character, user, user_character)
                     else
                         selectionNotice("Selection required", "Please select a player currently in the server.")
                     end
@@ -1576,24 +1565,7 @@ local function doAction(values, clicks)
                     local character = player.Character
                     local user_character = user.Character or user.CharacterAdded:Wait()
                     if player and player ~= Players.LocalPlayer then
-                        task.spawn(function()
-                                while player:GetAttribute("Alive") == true do
-                                    
-                                    if player.Character and player:GetAttribute("Alive") then
-                                    if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                                        user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                                    end
-
-
-                                    if user_character then
-                                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                                        user_character.Knife:Activate()
-                                    end
-
-                                    task.wait(0.01)
-                                end
-                            end
-                        end)
+                        killPlayer(player, character, user, user_character)
                     else
                         selectionNotice("Selection required", "Please select a player currently in the server.")
                     end
