@@ -1488,8 +1488,6 @@ local function doAction(values, clicks)
         local player = id and Players:GetPlayerByUserId(id)
         local character = player.Character
         local user_character = user.Character or user.CharacterAdded:Wait()
-        print("Got User's Character "..user_character.Name)
-        print("Got Target Character "..character.Name)
         if player and player ~= Players.LocalPlayer then
             task.spawn(function()
                     while player:GetAttribute("Alive") == true do
@@ -1497,15 +1495,11 @@ local function doAction(values, clicks)
                         if player.Character and player:GetAttribute("Alive") then
                         if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
                             user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                            print("Equiped")
                         end
 
-                        print("Stabbed")
 
                         if user_character then
-                            print("Remote Fired")
                             character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                            print("Character Moved")
                             user_character.Knife:Activate()
                         end
 
@@ -1537,22 +1531,30 @@ local function doAction(values, clicks)
         else
             for _, player in pairs(alive_players) do
                 task.spawn(function()
-                    repeat
-                        if player.Character and player:GetAttribute("Alive") then
-                        if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                            user.Character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                        end
+                    local character = player.Character
+                    local user_character = user.Character or user.CharacterAdded:Wait()
+                    if player and player ~= Players.LocalPlayer then
+                        task.spawn(function()
+                                while player:GetAttribute("Alive") == true do
+                                    
+                                    if player.Character and player:GetAttribute("Alive") then
+                                    if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
+                                        user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
+                                    end
 
-                        local knife_remote = user.Backpack.Knife.Events.KnifeStabbed or user.Character.Knife.Events.KnifeStabbed
 
-                        if user.Character or user.CharacterAdded:Wait() then
-                            player.HumanoidRootPart.CFrame = user.Character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                            knife_remote:FireServer()
-                        end
+                                    if user_character then
+                                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
+                                        user_character.Knife:Activate()
+                                    end
 
-                        task.wait(0.05)
-                        end
-                    until player:GetAttribute("Alive") ~= true
+                                    task.wait(0.01)
+                                end
+                            end
+                        end)
+                    else
+                        selectionNotice("Selection required", "Please select a player currently in the server.")
+                    end
                 end)
             end
         end
@@ -1571,22 +1573,30 @@ local function doAction(values, clicks)
         else
             for _, player in pairs(alive_players) do
                 task.spawn(function()
-                    repeat
-                        if player.Character and player:GetAttribute("Alive") then
-                        if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
-                            user.Character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
-                        end
+                    local character = player.Character
+                    local user_character = user.Character or user.CharacterAdded:Wait()
+                    if player and player ~= Players.LocalPlayer then
+                        task.spawn(function()
+                                while player:GetAttribute("Alive") == true do
+                                    
+                                    if player.Character and player:GetAttribute("Alive") then
+                                    if user.Backpack:FindFirstChild("Knife") and user.Character or user.CharacterAdded:Wait() then
+                                        user_character.Humanoid:EquipTool(user.Backpack:FindFirstChild("Knife"))
+                                    end
 
-                        local knife_remote = user.Backpack.Knife.Events.KnifeStabbed or user.Character.Knife.Events.KnifeStabbed
 
-                        if user.Character or user.CharacterAdded:Wait() then
-                            player.HumanoidRootPart.CFrame = user.Character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                            knife_remote:FireServer()
-                        end
+                                    if user_character then
+                                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
+                                        user_character.Knife:Activate()
+                                    end
 
-                        task.wait(0.05)
-                        end
-                    until player:GetAttribute("Alive") ~= true
+                                    task.wait(0.01)
+                                end
+                            end
+                        end)
+                    else
+                        selectionNotice("Selection required", "Please select a player currently in the server.")
+                    end
                 end)
             end
         end
