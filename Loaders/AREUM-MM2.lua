@@ -1531,6 +1531,65 @@ runtime.all_session_coins_collected = 0
 
 -- AFK dashboard. Stats are supplied by the session, never written into profiles.
 runtime.Stats = {CoinsGained = 0, XPGained = 0, RoundsWon = 0}
+
+-- Account-specific session data stays independent of configuration profiles.
+local syncSessionStats
+local statsGeneration = 0
+do
+    local path = accountPrefix .. "mm2.session.json"
+    local saved, deadline, enabled, loaded = {}, 0, false, false
+    local retryAt = 0
+    local function count(value)
+        return type(value) == "number" and value >= 0 and value < math.huge and value or 0
+    end
+    function syncSessionStats(on, flush)
+        local stats = runtime.Stats
+        if not stats or _G.AreumMM2 ~= runtime then return end
+        local now = DateTime.now().UnixTimestampMillis
+        if not loaded then
+            loaded = true
+            if canStore then
+                local ok, record = pcall(function()
+                    if isfile(path) then return readJson(path) end
+                    return {}
+                end)
+                if ok then
+                    saved = record
+                    deadline = count(saved.resetAt)
+                    for key in pairs(stats) do stats[key] = count(saved[key]) end
+                    runtime.all_session_coins_collected = stats.CoinsGained
+                else
+                    warn("[Areum] Could not restore session stats.")
+                end
+            else
+                warn("[Areum] Session stats cannot persist without local file storage.")
+            end
+        end
+        -- Expire before processing a late enable, including time spent offline.
+        if deadline > 0 and now >= deadline then
+            statsGeneration += 1
+            stats.CoinsGained, stats.XPGained, stats.RoundsWon = 0, 0, 0
+            runtime.all_session_coins_collected, deadline = 0, 0
+        end
+        if on then
+            deadline = 0
+        elseif enabled then
+            deadline = now + 60000
+        end
+        enabled = on == true
+        if not canStore or (not flush and now < retryAt) then return end
+        if saved.resetAt == deadline and saved.CoinsGained == stats.CoinsGained
+            and saved.XPGained == stats.XPGained and saved.RoundsWon == stats.RoundsWon then return end
+        local record = {resetAt = deadline, CoinsGained = stats.CoinsGained,
+            XPGained = stats.XPGained, RoundsWon = stats.RoundsWon}
+        if pcall(writeJson, path, record) then
+            saved, retryAt = record, 0
+        else
+            retryAt = now + 5000
+            warn("[Areum] Could not save session stats. Retrying in 5 seconds.")
+        end
+    end
+end
 local afkView
 
 -- Apply markup only to display labels. Dropdown values and profile data stay plain.
@@ -2088,10 +2147,55 @@ local function createAfkView()
     return view
 end
 
+local updateXP, clearXP
+local function createXPTracker()
+    local path = {"MainGUI", "Game", "Inventory", "Main", "Weapons", "EvoMenu",
+        "Container", "XPFrame", "XPLabel"}
+    local label, connection, previous
+
+    local function readXP()
+        if stopped or not label or not label:IsDescendantOf(playerGui) then return end
+        local plain = label.Text:gsub("<[^>]*>", "")
+        local digits = plain:match("^%s*([%d,]+)%s*/")
+        local current = digits and tonumber((digits:gsub(",", "")))
+        if not current then return end
+        local before = previous
+        previous = current
+        if before and current > before then
+            -- Apply any expired reset before crediting this new gain.
+            syncSessionStats(parameters.autofarm_process)
+            runtime.Stats.XPGained += current - before
+            syncSessionStats(parameters.autofarm_process)
+        end
+    end
+
+    local function clear()
+        if connection then connection:Disconnect() end
+        connection, label = nil, nil
+    end
+
+    local function update()
+        if label and label:IsDescendantOf(playerGui) then return end
+        clear()
+        local node = playerGui
+        for _, name in ipairs(path) do
+            node = node:FindFirstChild(name)
+            if not node then return end
+        end
+        if not node:IsA("TextLabel") then return end
+        label = node
+        connection = label:GetPropertyChangedSignal("Text"):Connect(readXP)
+        readXP()
+    end
+    return update, clear
+end
+
 local function stopSession()
     if stopped then return end
+    if runtime.Running then syncSessionStats(parameters.autofarm_process, true) end
     stopped = true
     runtime.Running = false
+    if clearXP then clearXP() end
     if clearCoins then clearCoins() end
     updateCoins, clearCoins, stopCoins = nil, nil, nil
     runtime.finished_collecting, runtime.all_session_coins_collected = nil, nil
@@ -2996,12 +3100,69 @@ local function mainLoop(values, clicks, elapsed)
     updateEffects(values)
 end
 
+local function trackRoundRewards()
+    local player = Players.LocalPlayer
+    local storage = game:GetService("ReplicatedStorage")
+    local map, sequence = nil, 0
+    local function observeRound()
+        if map or player:GetAttribute("Alive") ~= true then return end
+        for _, child in ipairs(workspace:GetChildren()) do
+            if child:IsA("Model") and child:GetAttribute("MapID") ~= nil then
+                map = child
+                sequence += 1
+                break
+            end
+        end
+    end
+    Window:_connect(workspace.ChildRemoved, function(child)
+        if child ~= map or stopped then return end
+        map = nil
+        local round, generation = sequence, statsGeneration
+        local function current()
+            return not stopped and _G.AreumMM2 == runtime and sequence == round
+                and statsGeneration == generation
+        end
+        -- Request results off the main loop, retrying only while the result is missing.
+        task.spawn(function()
+            for _, delay in ipairs({1, 2, 4}) do
+                task.wait(delay)
+                if not current() then return end
+                local remotes = storage:FindFirstChild("Remotes")
+                local gameplay = remotes and remotes:FindFirstChild("Gameplay")
+                local remote = gameplay and gameplay:FindFirstChild("GetLastRoundRewards")
+                if not remote or not remote:IsA("RemoteFunction") then continue end
+                local ok, data = pcall(function() return remote:InvokeServer() end)
+                if not current() then return end
+                local records = ok and type(data) == "table" and data.PlayerData
+                local result = type(records) == "table" and records[player.Name]
+                if type(result) ~= "table" or type(result.Dead) ~= "boolean" then continue end
+                if result.Dead == false then
+                    syncSessionStats(parameters.autofarm_process)
+                    if not current() then return end
+                    runtime.Stats.RoundsWon += 1
+                    syncSessionStats(parameters.autofarm_process, true)
+                end
+                return
+            end
+        end)
+    end)
+    observeRound()
+    return observeRound
+end
+
 local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects = createLocalEffects()
     updateNavigation, clearNavigation = createNavigation()
     updateCoins, clearCoins, stopCoins = createCoinTracker()
     local checkRejoin = createRejoinCheck()
+    syncSessionStats(parameters.autofarm_process)
+    updateXP, clearXP = createXPTracker()
+    updateXP()
+    local observeRound = trackRoundRewards()
+    Window:_connect(Players.LocalPlayer.OnTeleport, function()
+        syncSessionStats(parameters.autofarm_process, true)
+    end)
     runtime.Running = true
     loopThread = task.spawn(function()
         while runtime.Running do
@@ -3012,6 +3173,9 @@ local function startMainLoop()
                 break
             end
             runtime.Tick += 1
+            observeRound()
+            updateXP()
+            syncSessionStats(parameters.autofarm_process)
             checkRejoin(parameters)
             mainLoop(parameters, actions, elapsed)
             for id in pairs(actions) do actions[id] = false end
@@ -3203,6 +3367,9 @@ local function syncEntry(entry)
     local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if entry.id == "autofarm_process" and runtime.Running then
+        syncSessionStats(value, true)
+    end
     if stopCoins and ((entry.id == "autofarm_process" and not value)
         or modeChanged
         or (entry.id == "stay_in_lobby" and value)) then
