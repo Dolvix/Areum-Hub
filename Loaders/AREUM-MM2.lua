@@ -2418,7 +2418,30 @@ local function createWindow(AreumUI)
     -- Keep plan status visible when changing the title, switching tabs or collapsing.
     local title = Window.TitleLabel
     title.Position = UDim2.fromOffset(29, 6)
-    title.Size = UDim2.new(1, -32, 0, 28)
+    -- Reserve icon space before clipping long titles. The icon follows the text edge.
+    local textService = game:GetService("TextService")
+    local limit = make("UISizeConstraint", title, {})
+    local logo = make("ImageLabel", title, {
+        Name = "AreumLogo",
+        Image = "rbxassetid://140349655732806",
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(1, 7, 0.5, 0),
+        ScaleType = Enum.ScaleType.Fit,
+    })
+    make("UICorner", logo, {CornerRadius = UDim.new(0, 3)})
+
+    local function layoutTitle()
+        local size = title.TextSize
+        local bounds = textService:GetTextSize(title.Text, size, title.Font, Vector2.new(100000, 28))
+        title.Size = UDim2.new(1, -32 - size - 7, 0, 28)
+        limit.MaxSize = Vector2.new(math.ceil(bounds.X) + 1, 28)
+        logo.Size = UDim2.fromOffset(size, size)
+    end
+    Window:_connect(title:GetPropertyChangedSignal("Text"), layoutTitle)
+    Window:_connect(title:GetPropertyChangedSignal("TextSize"), layoutTitle)
+    layoutTitle()
+
     local planLabel = Instance.new("TextLabel")
     planLabel.Name = "PlanStatus"
     planLabel.Position = UDim2.fromOffset(29, 33)
