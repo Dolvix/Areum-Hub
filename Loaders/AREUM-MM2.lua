@@ -786,7 +786,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off", hide_high = -10}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -0.1}
 local actions = {}
 local runtime = {
     Parameters = parameters,
@@ -2717,6 +2717,24 @@ local function createCoinTracker()
         return best, shortest
     end
 
+    local function teleportToCoin(coin)
+        if not available(coin) then return end
+        target, destination = coin, coin.Position
+        if root.CanTouch then
+            touch = root.Touched:Connect(function(part)
+                if target ~= coin or part ~= coin or contact then return end
+                contact = os.clock()
+                lastPickup = contact
+            end)
+        end
+        root.CFrame = root.CFrame + (destination - root.Position)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        -- Start the cooldown even if the coin disappears before Touched fires.
+        arrived = os.clock()
+        lastPickup = arrived
+    end
+
     local function travel(coin, distance, rate)
         if not available(coin) then return end
         target, speed, destination = coin, rate, coin.Position
@@ -2841,8 +2859,9 @@ local function createCoinTracker()
             if running then stop() end
             activeMode = mode
         end
-        local enabled = activePlan == "Premium" and values.autofarm_process
-            and (mode == "Tween to Coins" or mode == "Hidden Tween to Coins") and not values.stay_in_lobby
+        local teleporting = mode == "Teleport to Coins"
+        local enabled = values.autofarm_process and not values.stay_in_lobby
+            and (teleporting or (premiumModes[mode] and not modeLocked(mode)))
         local character = player.Character
         local current = character and character:FindFirstChild("HumanoidRootPart")
         if not enabled or not alive() or not current or not current:IsDescendantOf(workspace) then
@@ -2895,6 +2914,13 @@ local function createCoinTracker()
         end
         local coin, distance = nearest(now)
         if not coin then return end
+        if teleporting then
+            local multiplier = math.clamp(tonumber(values.teleport_speed_rate) or 1, 0.5, 2)
+            local waitTime = (distance / 10) * multiplier
+            if lastPickup and now - lastPickup < waitTime then return end
+            teleportToCoin(coin)
+            return
+        end
         local waitTime = distance / 25
         if lastPickup and now - lastPickup < waitTime then return end
         travel(coin, distance, rate)
