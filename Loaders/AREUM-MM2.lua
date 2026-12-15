@@ -1482,12 +1482,19 @@ local function killPlayer(player: Player, character: Model, user: Player, user_c
             local knife = user.Backpack:FindFirstChild("Knife") or user.Character:FindFirstChild("Knife")
 
             if user_character then
+
                 task.spawn(function()
-                    for i = 1, 300 do
-                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
-                        user_character.Humanoid:EquipTool(knife)
+                    for v = 1, 3 do
                         user_character.Knife:Activate()
-                        task.wait(0.01)
+                        task.wait(1)
+                    end
+                end)
+
+                task.spawn(function()
+                    for i = 1, 30 do
+                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, 0, -2)
+                        user_character.Humanoid:EquipTool(knife)
+                        task.wait(0.1)
                     end
                 end)
             end
@@ -1634,6 +1641,15 @@ local function notifyPremium(title)
     })
 end
 
+-- A click on any of these buttons starts the same session-wide cooldown.
+local sharedCooldownButtons = {
+    kill_player = true,
+    kill_role = true,
+    kill_everyone = true,
+}
+local sharedCooldownSeconds = 3.5
+local nextButtonTime = 0
+
 local function actionButton(tab, id, title)
     actions[id] = false
     tab:CreateButton({
@@ -1643,6 +1659,11 @@ local function actionButton(tab, id, title)
             if premiumLocked(id, title) then
                 notifyPremium(title)
                 return
+            end
+            if sharedCooldownButtons[id] then
+                local now = os.clock()
+                if now < nextButtonTime then return end
+                nextButtonTime = now + sharedCooldownSeconds
             end
             actions[id] = true
         end,
