@@ -824,7 +824,36 @@ local bright = {
 }
 local originalLight
 local skyFaces = {"SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp"}
-local sky, originalFaces, appliedImage
+-- The order below is Back, Down, Front, Left, Right, Up.
+local skyPresets = {
+    Strawberry = {
+        SkyboxBk = "rbxassetid://80403614505548",
+        SkyboxDn = "rbxassetid://123775700302282",
+        SkyboxFt = "rbxassetid://70765772046863",
+        SkyboxLf = "rbxassetid://82070602707442",
+        SkyboxRt = "rbxassetid://136670714341236",
+        SkyboxUp = "rbxassetid://124610619629033",
+    },
+    ["Full Moon"] = {
+        SkyboxBk = "http://www.roblox.com/asset/?id=6285719338",
+        SkyboxDn = "http://www.roblox.com/asset/?id=6285721078",
+        SkyboxFt = "http://www.roblox.com/asset/?id=6285722964",
+        SkyboxLf = "http://www.roblox.com/asset/?id=6285724682",
+        SkyboxRt = "http://www.roblox.com/asset/?id=6285726335",
+        SkyboxUp = "http://www.roblox.com/asset/?id=6285730635",
+    },
+    Monochrome = {
+        SkyboxBk = "http://www.roblox.com/asset/?id=185544271",
+        SkyboxDn = "http://www.roblox.com/asset/?id=185544298",
+        SkyboxFt = "http://www.roblox.com/asset/?id=185544329",
+        SkyboxLf = "http://www.roblox.com/asset/?id=185544349",
+        SkyboxRt = "http://www.roblox.com/asset/?id=185544367",
+        SkyboxUp = "http://www.roblox.com/asset/?id=185544404",
+    },
+}
+local sky, originalFaces, appliedFaces
+local activeSky, originalClock, appliedClock
+local markVisualChange
 local visualSettings = {}
 local roleBox
 
@@ -844,31 +873,37 @@ local function setFullbright(enabled)
 end
 
 local function restoreSky()
-    if not sky then return end
-    if originalFaces then
-        for key, value in pairs(originalFaces) do
-            if sky[key] == appliedImage then sky[key] = value end
+    if sky then
+        if originalFaces then
+            for key, value in pairs(originalFaces) do
+                if sky[key] == appliedFaces[key] then sky[key] = value end
+            end
+        else
+            sky:Destroy()
         end
-    else
-        sky:Destroy()
     end
-    sky, originalFaces, appliedImage = nil, nil, nil
+    sky, originalFaces, appliedFaces, activeSky = nil, nil, nil, nil
 end
 
-local function updateSky(enabled, text, notify)
-    local input = tostring(text or ""):match("^%s*(.-)%s*$")
-    local id = input:match("^rbxassetid://(%d+)$") or input:match("^(%d+)$")
-    if not enabled or not id or not id:find("[1-9]") then
-        restoreSky()
-        if enabled and notify then
-            Window:Notify({Title = "Skybox", Description = "Enter a positive image ID or rbxassetid:// ID.", Icon = "Info"})
-        end
-        return
+local function applySky(preset, text)
+    if preset == "Monochrome" and activePlan ~= "Premium" then
+        Window:Notify({Title = "Premium required", Description = "Monochrome is a Premium skybox.", Icon = "Star"})
+        return false
     end
+    local faces = skyPresets[preset]
+    if preset == "Custom" then
+        local input = tostring(text or ""):match("^%s*(.-)%s*$")
+        local id = input:match("^rbxassetid://(%d+)$") or input:match("^(%d+)$")
+        if not id or not id:find("[1-9]") then
+            Window:Notify({Title = "Skybox", Description = "Select a preset or enter a custom image ID.", Icon = "Info"})
+            return false
+        end
+        faces = {}
+        for _, key in ipairs(skyFaces) do faces[key] = "rbxassetid://" .. id end
+    end
+    if not faces then return false end
 
-    local image = "rbxassetid://" .. id
     if sky and sky.Parent ~= Lighting then restoreSky() end
-    if image == appliedImage then return end
     if not sky then
         sky = Lighting:FindFirstChildOfClass("Sky")
         if sky then
@@ -876,11 +911,31 @@ local function updateSky(enabled, text, notify)
             for _, key in ipairs(skyFaces) do originalFaces[key] = sky[key] end
         else
             sky = Instance.new("Sky")
+            sky.Name = "AreumSky"
         end
     end
-    appliedImage = image
-    for _, key in ipairs(skyFaces) do sky[key] = image end
+    appliedFaces = {}
+    for _, key in ipairs(skyFaces) do
+        sky[key] = faces[key]
+        appliedFaces[key] = sky[key]
+    end
     if not sky.Parent then sky.Parent = Lighting end
+    activeSky = preset
+    return true
+end
+
+local function setClock(hour)
+    if activePlan ~= "Premium" then return end
+    if originalClock == nil then originalClock = Lighting.ClockTime end
+    Lighting.ClockTime = hour % 24
+    appliedClock = Lighting.ClockTime
+end
+
+local function restoreClock()
+    if originalClock ~= nil and Lighting.ClockTime == appliedClock then
+        Lighting.ClockTime = originalClock
+    end
+    originalClock, appliedClock = nil, nil
 end
 
 local function DetermineRole(player: Player, character: Model?)
@@ -1914,6 +1969,8 @@ local function stopSession()
     roleBox = nil
     setFullbright(false)
     restoreSky()
+    restoreClock()
+    markVisualChange = nil
     if loopThread and loopThread ~= coroutine.running() and coroutine.status(loopThread) == "suspended" then
         task.cancel(loopThread)
     end
@@ -2357,6 +2414,7 @@ local premiumIds = {
     gun_trap_range = true,
     anti_kick = true,
     safe_noclip = true,
+    clock_time = true,
     tp_death_pos = true,
     stay_in_lobby = true,
     title = true,
@@ -2588,6 +2646,10 @@ end
 function runtime.Set(id, value)
     local entry = entries[id]
     if stopped or not entry then return false end
+    if id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
+        notifyPremium("Monochrome")
+        return false
+    end
     if id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
         notifyPremium("Cosmo")
         return false
@@ -2665,6 +2727,8 @@ local function captureConfig()
         schema = 1,
         values = values,
         activeStrategy = parameters.autofarm_strategy,
+        activeSky = activeSky,
+        clockOverride = originalClock ~= nil,
         selectedUserId = runtime.SelectedUserId,
         teleportUserId = runtime.TeleportUserId,
         spectateUserId = runtime.SpectateUserId,
@@ -2680,6 +2744,13 @@ local function validateConfig(config)
     for id in pairs(navigationSettings) do
         if config.values[id] == nil then config.values[id] = entries[id].options.Default end
     end
+    -- Preserve single-image skyboxes in profiles created before the preset picker.
+    if config.values.skybox_preset == nil and type(config.values.skybox_id) == "string"
+        and config.values.skybox_id ~= "" then
+        config.values.skybox_preset = "Custom"
+    end
+    assert(config.activeSky == nil or config.activeSky == "Custom" or skyPresets[config.activeSky] ~= nil)
+    assert(config.clockOverride == nil or type(config.clockOverride) == "boolean")
     -- Profiles created before the Visuals tab have no entries for its controls.
     for id in pairs(visualSettings) do
         if config.values[id] == nil then config.values[id] = entries[id].options.Default end
@@ -2725,6 +2796,11 @@ end
 local function applyConfig(config)
     validateConfig(config)
     Window:SetAnimations(config.values.animations)
+    local preset = config.activeSky or config.values.skybox_preset
+    local restrictedSky = activePlan ~= "Premium" and preset == "Monochrome"
+    if restrictedSky or (activePlan ~= "Premium" and config.values.skybox_preset == "Monochrome") then
+        notifyPremium("Monochrome")
+    end
     for _, entry in ipairs(settings) do
         local control, value = entry.control, config.values[entry.id]
         if entry.locked then
@@ -2732,7 +2808,11 @@ local function applyConfig(config)
             entry.savedValue = value
             continue
         end
-        if entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
+        if entry.id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
+            value = "Strawberry"
+        elseif entry.id == "skychanger" and restrictedSky then
+            value = false
+        elseif entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
             value = "Violet"
             notifyPremium("Cosmo")
         elseif entry.id == "background" and Window:GetTheme() == "Cosmo" then
@@ -2754,7 +2834,7 @@ local function applyConfig(config)
             control:Set(value, true)
             value = control:Get()
         end
-        if entry.id ~= "skychanger" and entry.id ~= "skybox_id" then
+        if entry.id ~= "skychanger" and entry.id ~= "skybox_id" and entry.id ~= "clock_time" then
             entry.options.Callback(value)
         else
             syncEntry(entry)
@@ -2764,7 +2844,20 @@ local function applyConfig(config)
     if activePlan == "Premium" and config.activeStrategy == parameters.autofarm_mode_premium then
         parameters.autofarm_strategy = parameters.autofarm_mode_premium
     end
-    updateSky(parameters.skychanger, parameters.skybox_id, true)
+    if not parameters.skychanger then
+        restoreSky()
+    elseif not applySky(preset, parameters.skybox_id) then
+        runtime.Set("skychanger", false)
+    end
+    if config.clockOverride and activePlan == "Premium" then
+        setClock(parameters.clock_time)
+    else
+        restoreClock()
+        if not entries.clock_time.locked then
+            entries.clock_time.control:Set(Lighting.ClockTime, true)
+            syncEntry(entries.clock_time)
+        end
+    end
     restorePosition(Window.MainFrame, config.window)
     restorePosition(Window.MobileButton, config.launcher)
 end
@@ -2895,6 +2988,8 @@ local function buildConfigManager(tab)
                 run(flush)
             end)
         end
+
+        markVisualChange = changed
 
         local function writeSettings(name)
             local snapshot = captureConfig()
@@ -3600,12 +3695,36 @@ local function buildVisuals(Visuals)
         Default = false,
     })
 
+    local function applySelection()
+        local preset = entries.skybox_preset.control:Get()
+        local text = entries.skybox_id.control.Text
+        if not applySky(preset, text) then return false end
+        if markVisualChange then markVisualChange() end
+        return true
+    end
+
     visual(Visuals, "skychanger", "Toggle", {
         Name = "Skybox Changer",
-        Callback = function(enabled)
-            updateSky(enabled, parameters.skybox_id, true)
-        end,
         Default = false,
+        Callback = function(enabled)
+            if not enabled then
+                restoreSky()
+            elseif not applySelection() then
+                runtime.Set("skychanger", false)
+            end
+        end,
+    })
+
+    visual(Visuals, "skybox_preset", "Dropdown", {
+        Name = "Skybox preset",
+        Items = {"Strawberry", "Full Moon", "Monochrome", "Custom"},
+        Default = "Strawberry",
+        PremiumItems = {Monochrome = true},
+        CanSelect = function(name, silent)
+            if name ~= "Monochrome" or activePlan == "Premium" then return true end
+            if not silent then notifyPremium("Monochrome") end
+            return false
+        end,
     })
 
     visual(Visuals, "skybox_id", "TextBox", {
@@ -3613,9 +3732,34 @@ local function buildVisuals(Visuals)
         Default = "",
         Placeholder = "rbxassetid://..",
         Callback = function(text)
-            updateSky(parameters.skychanger, text, true)
-        end
+            if text == "" then return end
+            runtime.Set("skybox_preset", "Custom")
+            if parameters.skychanger then applySelection() end
+        end,
     })
+
+    addButton(Visuals, "Apply Skybox", function()
+        if entries.skychanger.control:Get() then
+            applySelection()
+        else
+            runtime.Set("skychanger", true)
+        end
+    end)
+
+    local clock = visual(Visuals, "clock_time", "Slider", {
+        Name = "Time of day ⭐",
+        Min = 0, Max = 24, Step = 0.25, Suffix = " h",
+        Default = math.round(Lighting.ClockTime * 4) / 4,
+        Callback = setClock,
+    })
+    if clock then
+        addButton(Visuals, "Restore game time", function()
+            restoreClock()
+            clock:Set(Lighting.ClockTime, true)
+            syncEntry(entries.clock_time)
+            if markVisualChange then markVisualChange() end
+        end)
+    end
 
     Visuals:CreateSection("Visuals | ESPs & Traces")
 
