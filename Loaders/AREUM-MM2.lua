@@ -786,7 +786,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off", hide_high = -15}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -20}
 local actions = {}
 local runtime = {
     Parameters = parameters,
@@ -2804,7 +2804,7 @@ local function createCoinTracker()
             route.phase, route.hold = phase, nil
             local goal = root.CFrame + (point - root.Position)
             -- Only travel between coins follows the Tween Speed slider.
-            local duration = if phase == "cross" then math.max((point - root.Position).Magnitude / rate, 0.01) else 0.5
+            local duration = if phase == "cross" then math.max((point - root.Position).Magnitude / rate, 0.01) else 0.2
             local moving = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = goal})
             tween = moving
             completed = moving.Completed:Connect(function(state)
