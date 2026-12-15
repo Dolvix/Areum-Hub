@@ -876,7 +876,7 @@ local function createLocalEffects()
                 humanoid[key] = saved[key]
             end
             saved[key], applied[key] = nil, nil
-        elseif applied[key] ~= value then
+        elseif applied[key] ~= value or humanoid[key] ~= value then
             if saved[key] == nil then saved[key] = humanoid[key] end
             humanoid[key] = value
             applied[key] = value
@@ -1169,10 +1169,228 @@ end
 
 local updateEffects, clearEffects
 
+-- AFK dashboard. Stats are supplied by the session, never written into profiles.
+runtime.Stats = {CoinsGained = 0, XPGained = 0, RoundsWon = 0}
+local afkView
+
+local function createAfkView()
+    local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
+    local white, soft = rgb(248, 247, 255), rgb(191, 186, 218)
+    local mint, lilac = rgb(125, 240, 197), rgb(193, 169, 255)
+    local ink, tile = rgb(24, 22, 43), rgb(49, 45, 76)
+    local gui = make("ScreenGui", Window.ScreenGui.Parent, {
+        Name = "AreumAFK", ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
+        DisplayOrder = Window.ScreenGui.DisplayOrder + 10, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    local bg = make("Frame", gui, {
+        Size = scale(1, 1), BackgroundColor3 = white, BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = true, ClipsDescendants = true,
+    })
+    local gradient = make("UIGradient", bg, {
+        Rotation = 30,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, rgb(55, 39, 93)),
+            ColorSequenceKeypoint.new(0.52, rgb(15, 15, 32)),
+            ColorSequenceKeypoint.new(1, rgb(21, 54, 65)),
+        }),
+    })
+    local function round(obj, radius)
+        make("UICorner", obj, {CornerRadius = UDim.new(0, radius)})
+        return obj
+    end
+    local function frame(parent, x, y, w, h, color)
+        return make("Frame", parent, {
+            Position = offset(x, y), Size = offset(w, h), BorderSizePixel = 0,
+            BackgroundColor3 = color or ink, BackgroundTransparency = color and 0 or 1,
+        })
+    end
+    local function text(parent, caption, x, y, w, h, size, color, font)
+        return make("TextLabel", parent, {
+            Text = caption, Position = offset(x, y), Size = offset(w, h),
+            TextSize = size, Font = font or Enum.Font.GothamMedium,
+            TextColor3 = color, BackgroundTransparency = 1, TextTruncate = Enum.TextTruncate.AtEnd,
+        })
+    end
+    local leaving = false
+    local function button(parent, caption, x, y, w, h, color, bgColor, callback)
+        local b = round(make("TextButton", parent, {
+            Position = offset(x, y), Size = offset(w, h), BackgroundColor3 = bgColor,
+            Text = caption, TextSize = 16, Font = Enum.Font.GothamBold, TextColor3 = color,
+            BorderSizePixel = 0,
+        }), 13)
+        b.Activated:Connect(function()
+            if stopped or leaving then return end
+            playClick()
+            callback()
+        end)
+        return b
+    end
+
+    -- The backdrop and ticker move independently of the 0.1-second settings loop.
+    local loops = {}
+    local function drift(object, seconds, reverse, target)
+        if Window.Animations == false then return end
+        local style = reverse and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear
+        local tween = TweenService:Create(object,
+            TweenInfo.new(seconds, style, Enum.EasingDirection.InOut, -1, reverse), target)
+        table.insert(loops, tween)
+        tween:Play()
+    end
+    drift(gradient, 14, true, {Rotation = 72, Offset = Vector2.new(0.12, -0.08)})
+    local dust = make("Frame", bg, {BackgroundTransparency = 1, Size = scale(1, 1.1)})
+    local rng = Random.new(1428)
+    for i = 1, 44 do
+        local d = rng:NextInteger(2, 5)
+        local dot = round(frame(dust, 0, 0, d, d, i % 3 == 0 and mint or lilac), 5)
+        dot.Position = scale(rng:NextNumber(), rng:NextNumber())
+        dot.BackgroundTransparency = rng:NextNumber(0.55, 0.89)
+    end
+    drift(dust, 13, true, {Position = scale(0, -0.09)})
+
+    local body = make("CanvasGroup", bg, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.55),
+        BackgroundTransparency = 1, GroupTransparency = 1,
+    })
+    local fit = make("UIScale", body, {Scale = 1})
+    local intro = frame(body, 0, 0, 520, 132)
+    text(intro, "A R E U M    /    " .. activePlan:upper(), 0, 0, 520, 22, 13, soft)
+    local title = text(intro, "", 0, 23, 520, 64, 46, white, Enum.Font.GothamBlack)
+    local strip = frame(intro, 0, 95, 520, 35, rgb(60, 49, 94))
+    strip.ClipsDescendants = true
+    local track = frame(strip, -150, 0, 750, 35)
+    for i = 0, 4 do
+        text(track, "AFK MODE", i * 150, 0, 128, 35, 15, lilac, Enum.Font.GothamBold)
+        round(frame(track, i * 150 + 135, 14, 7, 7, mint), 4)
+    end
+    drift(track, 3.2, false, {Position = offset(0, 0)})
+
+    local stats = frame(body, 0, 148, 520, 92)
+    local counters = {}
+    for i, spec in ipairs({{"CoinsGained", "Coins Gained"}, {"XPGained", "XP Gained"}, {"RoundsWon", "Rounds Won"}}) do
+        local card = round(frame(stats, (i - 1) * 176, 0, 168, 92, ink), 16)
+        text(card, spec[2], 0, 12, 168, 22, 15, soft)
+        counters[spec[1]] = text(card, "0", 5, 35, 158, 44, 28, white, Enum.Font.GothamBold)
+    end
+
+    local controls = round(frame(body, 0, 258, 520, 244, ink), 20)
+    local toggle = button(controls, "", 16, 16, 488, 54, ink, mint, function()
+        runtime.Set("autofarm_process", not parameters.autofarm_process)
+    end)
+    local hint = text(controls, "Autofarm strategy", 12, 76, 496, 34, 15, soft)
+    local choices = {}
+    for row, id in ipairs({"autofarm_mode", "autofarm_mode_premium"}) do
+        local entry = entries[id]
+        local y = 114 + (row - 1) * 60
+        text(controls, row == 1 and "FREE" or "PREMIUM", 8, y, 84, 50, 13, lilac, Enum.Font.GothamBold)
+        for column, option in ipairs(entry.options.Items) do
+            local choice = button(controls, option, 94 + (column - 1) * 208, y, 202, 50, white, tile, function()
+                if entry.locked then
+                    hint.Text, hint.TextColor3 = "Premium required for this strategy.", rgb(255, 160, 177)
+                    return
+                end
+                hint.Text, hint.TextColor3 = "Autofarm strategy", soft
+                runtime.Set(id, option)
+            end)
+            if entry.locked then choice.TextColor3 = rgb(164, 157, 189) end
+            choices[option] = choice
+        end
+    end
+    local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, ink, lilac, function()
+        runtime.Set("afk_mode", false)
+    end)
+    leave.TextSize = 21
+
+    local function layout()
+        local size = bg.AbsoluteSize
+        local wide = size.X > size.Y * 1.82
+        local w, h = wide and 1064 or 520, wide and 326 or 584
+        body.Size = offset(w, h)
+        fit.Scale = math.clamp(math.min((size.X - 32) / w, (size.Y - 32) / h), 0.1, 1.35)
+        intro.Position = offset(0, wide and 38 or 0)
+        stats.Position = offset(0, wide and 189 or 148)
+        controls.Position = wide and offset(544, 0) or offset(0, 258)
+        leave.Position = wide and offset(544, 262) or offset(0, 520)
+    end
+    bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+    layout()
+
+    local lastOn, lastStrategy
+    local function refresh()
+        local on = parameters.autofarm_process == true
+        if lastOn ~= on then
+            lastOn = on
+            title.Text = on and "AUTO FARM IS ON" or "AUTO FARM IS OFF"
+            title.TextColor3 = on and mint or white
+            toggle.Text = on and "Stop Auto Farm" or "Enable Auto Farm"
+            toggle.BackgroundColor3 = on and rgb(255, 167, 182) or mint
+        end
+        if lastStrategy ~= parameters.autofarm_strategy then
+            lastStrategy = parameters.autofarm_strategy
+            for option, b in pairs(choices) do
+                b.BackgroundColor3 = option == lastStrategy and rgb(102, 75, 181) or tile
+            end
+        end
+        for key, label in pairs(counters) do
+            local value = tostring(runtime.Stats[key] or 0)
+            if label.Text ~= value then label.Text = value end
+        end
+    end
+
+    local view = {}
+    local revision = 0
+    local function transition(open)
+        revision += 1
+        local token = revision
+        leaving = not open
+        local duration = Window.Animations == false and 0 or (open and 0.42 or 0.32)
+        if leaving then Window.ScreenGui.Enabled = true end
+        local function finish()
+            if stopped or token ~= revision then return end
+            if open then
+                Window.ScreenGui.Enabled = false
+            else
+                view.destroy()
+                afkView = nil
+            end
+        end
+        if duration == 0 then
+            bg.BackgroundTransparency = open and 0 or 1
+            body.GroupTransparency = bg.BackgroundTransparency
+            body.Position = scale(0.5, 0.5)
+            finish()
+            return
+        end
+        animate(bg, duration, {BackgroundTransparency = open and 0 or 1})
+        local motion = animate(body, duration, {
+            Position = scale(0.5, open and 0.5 or 0.55), GroupTransparency = open and 0 or 1,
+        })
+        motion.Completed:Once(function(state)
+            if state == Enum.PlaybackState.Completed then finish() end
+        end)
+    end
+    function view.destroy()
+        revision += 1
+        for _, tween in ipairs(loops) do tween:Cancel() end
+        gui:Destroy()
+    end
+    function view.update(enabled)
+        if enabled then refresh() end
+        if (enabled and leaving) or (not enabled and not leaving) then transition(enabled) end
+    end
+    refresh()
+    transition(true)
+    return view
+end
+
 local function stopSession()
     if stopped then return end
     stopped = true
     runtime.Running = false
+    if afkView then
+        afkView.destroy()
+        afkView = nil
+    end
+    runtime.Stats = nil
     if clearEffects then
         clearEffects()
         updateEffects, clearEffects = nil, nil
@@ -1235,6 +1453,8 @@ end
 
 local function mainLoop(values, clicks, elapsed)
     refreshRole()
+    if values.afk_mode and not afkView then afkView = createAfkView() end
+    if afkView then afkView.update(values.afk_mode == true) end
     updateEffects(values)
 end
 
@@ -1406,6 +1626,11 @@ local function syncEntry(entry)
     else
         value = entry.control:Get()
     end
+    if entry.id == "autofarm_mode" or entry.id == "autofarm_mode_premium" then
+        if not parameters.autofarm_strategy or (parameters[entry.id] and parameters[entry.id] ~= value) then
+            parameters.autofarm_strategy = value
+        end
+    end
     parameters[entry.id] = value
     if entry.id == "selected_player" then
         runtime.SelectedUserId = playerIds[value]
@@ -1481,6 +1706,9 @@ function runtime.Set(id, value)
         if kind == "Toggle" and type(value) ~= "boolean" then return false end
         if kind == "Slider" and (type(value) ~= "number" or value ~= value) then return false end
         entry.control:Set(value)
+        if id == "autofarm_mode" or id == "autofarm_mode_premium" then
+            parameters.autofarm_strategy = entry.control:Get()
+        end
     end
     syncEntry(entry)
     return true
@@ -1532,6 +1760,7 @@ local function captureConfig()
     return {
         schema = 1,
         values = values,
+        activeStrategy = parameters.autofarm_strategy,
         selectedUserId = runtime.SelectedUserId,
         window = positionOf(Window.MainFrame),
         launcher = positionOf(Window.MobileButton)
@@ -1610,6 +1839,10 @@ local function applyConfig(config)
         else
             syncEntry(entry)
         end
+    end
+    parameters.autofarm_strategy = parameters.autofarm_mode
+    if activePlan == "Premium" and config.activeStrategy == parameters.autofarm_mode_premium then
+        parameters.autofarm_strategy = parameters.autofarm_mode_premium
     end
     updateSky(parameters.skychanger, parameters.skybox_id, true)
     restorePosition(Window.MainFrame, config.window)
@@ -1951,7 +2184,10 @@ local function buildConfigManager(tab)
                         control[method] = function(self, ...)
                             local before = self:Get()
                             original(self, ...)
-                            if before ~= self:Get() then
+                            local switching = method == "Set" and (entry.id == "autofarm_mode"
+                                or entry.id == "autofarm_mode_premium") and parameters.autofarm_strategy ~= self:Get()
+                            if switching then parameters.autofarm_strategy = self:Get() end
+                            if before ~= self:Get() or switching then
                                 syncEntry(entry)
                                 changed()
                             end
