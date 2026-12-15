@@ -1,69 +1,245 @@
--- Areum UI 415 | Client-side Luau
--- This module exports AreumUI. Load the module before creating a window.
--- Window methods manage navigation and visibility. Tab methods create controls.
--- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
+-- Areum Hub | MM2 UI test loader
+-- Runtime: _G.AreumMM2.Parameters, .Actions, .SelectedUserId, .Tick and .Running
+-- Local interface, movement, collision protection and visual effects.
 
-local AreumUI = {
-    Version = "415",
-    Themes = {},
-    Icons = {},
+-- Stop before creating UI, accessing storage or requesting any remote modules.
+if game.PlaceId ~= 142823291 then
+    return
+end
+
+-- Add further dependencies in initialization order. Each must return a table.
+local libraryList = {
+    {
+        name = "Areum UI",
+        url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
+        version = "415"
+    }
 }
 
-local Window, Tab = {}, {}
-
-Window.__index, Tab.__index = Window, Tab
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local fromOffset, fromScale, udim2 = UDim2.fromOffset, UDim2.fromScale, UDim2.new
-local rgb, hex = Color3.fromRGB, Color3.fromHex
-local white = hex("FAFAFF")
-local center = Vector2.new(0.5, 0.5)
-
--- Theme palettes and background assets
--- ------------------------------------------------------------------------
-
-local function theme(name, image, top, bottom, side, row, edge, accent)
-    local themeData = {
-        Image = "rbxassetid://" .. image,
-        Background = hex(top),
-        Gradient = hex(bottom),
-        Sidebar = hex(side),
-        Row = hex(row),
-        Stroke = hex(edge),
-        Accent = hex(accent)
-    }
-    themeData.Hover = themeData.Row:Lerp(themeData.Accent, 0.16)
-    themeData.Light = themeData.Accent:Lerp(white, 0.38)
-    -- Tint the text while keeping enough contrast against dark panels.
-    themeData.Text = themeData.Accent:Lerp(white, 0.68)
-    themeData.TextMuted = themeData.Text:Lerp(themeData.Sidebar, 0.20)
-    themeData.Placeholder = themeData.Light:Lerp(themeData.Sidebar, 0.18)
-    themeData.BackgroundImage = themeData.Image
-    themeData.BackgroundGradient = {themeData.Background, themeData.Gradient}
-    AreumUI.Themes[name] = themeData
-end
-
-theme("Violet", "14731252126", "241B38", "100F1B", "1C182A", "2C263C", "594975", "AC84FF")
-theme("Ocean", "9544622638", "142D47", "0B1423", "122437", "20364F", "385C80", "62C8FF")
-theme("Crimson", "92523071261344", "371823", "180E15", "2C151E", "42232F", "72394B", "FF788B")
-theme("Sakura", "17070917034", "45273D", "211421", "361E32", "4B2D44", "835373", "FFA4D7")
-theme("Void", "128985227018816", "17171A", "050507", "141416", "232327", "404047", "EEEEF6")
-theme("Noise", "79071105946443", "404048", "1D1D23", "292930", "393942", "60606B", "D0D0E0")
-theme("Xmas", "4451397330", "163E31", "0A1D1B", "451E28", "203D34", "43705B", "88E6AC")
-
--- Asset and widget helpers
--- ------------------------------------------------------------------------
-
-local function formatAssetId(value)
-    local s = tostring(value or ""):gsub("%s+", "")
-    if s:match("^rbxasset://") then
-        return s
+-- Stop on mismatched versions so an older UI cannot skip the exit prompt.
+local function loadLibrary(entry, stage)
+    local function fail(message)
+        error("[AreumUI] " .. entry.name .. ": " .. message .. "\nSource: " .. entry.url, 0)
     end
-    local id = s:match("^%d+$") or s:match("^rbxassetid://(%d+)$")
-        or s:match("[?&]id=(%d+)") or s:match("/library/(%d+)") or s:match("/asset/(%d+)") or s:match("/catalog/(%d+)")
-    return id and "rbxassetid://" .. id or ""
+
+    if type(loadstring) ~= "function" then
+        fail("Use the embedded AREUM-STANDALONE loader in a standard LocalScript.")
+    end
+
+    stage("Libraries", "Downloading " .. entry.name)
+    local downloaded, source = pcall(function()
+        return game:HttpGet(entry.url)
+    end)
+
+    if not downloaded then
+        fail("Download failed: " .. tostring(source))
+    end
+
+    if type(source) ~= "string" then
+        fail("Expected Lua source, received " .. typeof(source) .. ".")
+    end
+
+    source = source:gsub("^\239\187\191", "")
+    if not source:find("%S") then
+        fail("Empty download. Verify the library file on the main branch.")
+    end
+
+    if source:match("^%s*<") or source:match("^%s*404:") then
+        fail("The URL returned a web page or a missing file. Check the path and repository visibility.")
+    end
+
+    stage("Libraries", "Compiling " .. entry.name)
+    if entry.name == "Areum UI" and not source:match("function%s+[%w_]+%s*:%s*CreateWindow%s*%(") then
+        fail("This download is not the Areum UI module. Check the Libraries folder on GitHub.")
+    end
+
+    local chunk, syntaxError = loadstring(source, "@" .. entry.name)
+    if not chunk then
+        fail("Compilation failed: " .. tostring(syntaxError))
+    end
+
+    stage("Libraries", "Starting " .. entry.name)
+    local success, library = pcall(chunk)
+    if not success then
+        fail("Library initialization failed: " .. tostring(library))
+    end
+
+    if type(library) ~= "table" then
+        fail("Module returned " .. typeof(library) .. ". Check the final return statement in the published file.")
+    end
+
+    if entry.name == "Areum UI" and type(library.CreateWindow) ~= "function" then
+        fail("The returned table has no CreateWindow method.")
+    end
+
+    if entry.version and library.Version ~= entry.version then
+        fail("Expected library version " .. entry.version .. ", received " .. tostring(library.Version) .. ".")
+    end
+
+    return library
 end
 
+local function loadAccess(stage)
+    local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-1"}, stage)
+    local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
+    return auth, data
+end
+
+-- Loader-only storage. Change these names here, without editing the UI module.
+-- One flat directory. Account prefixes keep saved keys and profiles separate.
+local Storage = {
+    Root = "Areum-Hub",
+    KeyFile = "premium-key.json",
+    PreferencesFile = "mm2.preferences.json",
+    AutoSaveDelay = 1, -- Seconds after the last edit.
+    DefaultName = "MM2_Config",
+}
+
+local json = game:GetService("HttpService")
+local account = tostring(game:GetService("Players").LocalPlayer.UserId)
+local accountPrefix = Storage.Root .. "/" .. account .. "."
+local profilePrefix = account .. ".mm2.config."
+local preferencesPath = accountPrefix .. Storage.PreferencesFile
+local keyPath = accountPrefix .. Storage.KeyFile
+local canStore = type(isfile) == "function" and type(readfile) == "function"
+    and type(writefile) == "function" and type(makefolder) == "function"
+    and type(isfolder) == "function" and type(delfile) == "function"
+local canManage = canStore and type(listfiles) == "function"
+local keyWarning
+
+local function ensureFolder()
+    if not isfolder(Storage.Root) then
+        makefolder(Storage.Root)
+    end
+end
+
+local function readJson(path)
+    local contents = readfile(path)
+    assert(type(contents) == "string" and #contents <= 1048576, "Invalid file size")
+    local value = json:JSONDecode(contents)
+    assert(type(value) == "table", "Invalid JSON record")
+    return value
+end
+
+-- Read back writes before removing a rename source. Roll back failed overwrites.
+local function writeJson(path, value)
+    local encoded = json:JSONEncode(value)
+    assert(#encoded <= 1048576, "File too large")
+    ensureFolder()
+    local previous = isfile(path) and readfile(path)
+    local ok = pcall(function()
+        writefile(path, encoded)
+        assert(readfile(path) == encoded)
+    end)
+    if not ok then
+        if previous then
+            pcall(writefile, path, previous)
+        elseif isfile(path) then
+            pcall(delfile, path)
+        end
+        error("Unable to verify the saved file.", 0)
+    end
+end
+
+local function forgetKey()
+    if isfile(keyPath) then
+        delfile(keyPath)
+        assert(not isfile(keyPath), "Key removal failed")
+    end
+end
+
+local function rememberKey(key)
+    if not canStore then return end
+    local ok = pcall(writeJson, keyPath, {userId = account, key = key})
+    if not ok then keyWarning = "Could not save your Premium key." end
+end
+
+-- A cache miss or revoked key must not cost a manual attempt. Check a fresh
+-- session against the current data, never a saved plan or access flag.
+local function resumePremium(auth, data)
+    if not canStore then return false end
+    local ok, valid = pcall(function()
+        if not isfile(keyPath) then return false end
+        local saved = readJson(keyPath)
+        if saved.userId == account and type(saved.key) == "string" then
+            local result = auth.new(data):CheckKey(saved.key)
+            if result.status == "accepted" and result.plan == "Premium" then
+                return true
+            end
+        end
+        forgetKey()
+        return false
+    end)
+    if not ok then keyWarning = "Saved key unavailable. Redeem it again." end
+    return ok and valid == true
+end
+
+-- Only a single filename is accepted. Paths cannot escape the profile directory.
+local function cleanName(value)
+    if type(value) ~= "string" then return nil end
+    local name = value:match("^%s*(.-)%s*$")
+    if name == "" or #name > 64 or name:find('[%c<>:"/\\|?*%.]') then return nil end
+    local upper = name:upper()
+    if upper == "CON" or upper == "PRN" or upper == "AUX" or upper == "NUL"
+        or upper:match("^COM%d$") or upper:match("^LPT%d$") then return nil end
+    return name
+end
+
+local function configPath(name)
+    return Storage.Root .. "/" .. profilePrefix .. assert(cleanName(name), "Invalid profile name") .. ".json"
+end
+
+local function fileName(path)
+    return path:gsub("\\", "/"):match("([^/]+)$") or ""
+end
+
+-- The Premium key is shared, but MM2 profiles and preferences are independent.
+local function prepareStorage()
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+        ensureFolder()
+    end
+end
+
+local function listConfigs()
+    ensureFolder()
+    local names = {}
+    for _, path in ipairs(listfiles(Storage.Root)) do
+        local file = fileName(path)
+        local name = file:sub(1, #profilePrefix) == profilePrefix
+            and file:sub(#profilePrefix + 1):match("^(.+)%.json$")
+        if name and cleanName(name) == name and isfile(configPath(name)) then
+            table.insert(names, name)
+        end
+    end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
+local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+local authSession
+local activePlan
+
+local months = {
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+}
+
+local function formatDate(timestamp)
+    local date = os.date("!*t", timestamp)
+    local day = date.day
+    local suffix = "th"
+    if day < 11 or day > 13 then
+        suffix = ({[1] = "st", [2] = "nd", [3] = "rd"})[day % 10] or "th"
+    end
+    return string.format("%s %d%s, %d", months[date.month], day, suffix, date.year)
+end
+
+-- Shared UI helpers
+-- ------------------------------------------------------------------------
+local TweenService = game:GetService("TweenService")
+
+-- The splash buttons are available before the UI library is downloaded.
 -- Local one-shot effects. Each sound cleans itself up, even if its asset fails to load.
 local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
@@ -86,1572 +262,2874 @@ local function playClick()
     playEffect(CLICK_SOUND, 0.35)
 end
 
-local function create(kind, parent, properties)
+local function make(kind, container, props)
     local object = Instance.new(kind)
-    if object:IsA("GuiObject") then
-        object.BorderSizePixel = 0
-        object.BackgroundTransparency = 1
-    end
-    if object:IsA("TextButton") or object:IsA("TextLabel") or object:IsA("TextBox") then
-        object.Text, object.TextColor3, object.TextSize, object.Font = "", white, 14, Enum.Font.GothamMedium
-        object.TextTruncate = Enum.TextTruncate.AtEnd
-        if object:IsA("TextButton") then
-            object.AutoButtonColor = false
-        end
-    end
-    for k, v in pairs(properties or {}) do
-        object[k] = v
-    end
-    -- The launcher handles its own click so repositioning it stays silent.
-    if object:IsA("GuiButton") and object.Name ~= "Launcher" and object.Name ~= "SliderTrack" then
-        object.Activated:Connect(playClick)
-    end
-    object.Parent = parent
-    return object
-end
-
-local function rounded(object, radius)
-    create("UICorner", object, {
-        CornerRadius = UDim.new(0, radius or 9)
-    })
-    return object
-end
-
-function Window:_label(parent, text, pos, size, role)
-    local label = create("TextLabel", parent, {
-        Text = tostring(text),
-        Position = pos,
-        Size = size,
-        TextXAlignment = Enum.TextXAlignment.Left
-    })
-    self:_bindColor(label, "TextColor3", role or "Text")
-    return label
-end
-
-local function list(parent, gap)
-    return create("UIListLayout", parent, {
-        Padding = UDim.new(0, gap),
-        SortOrder = Enum.SortOrder.LayoutOrder
-    })
-end
-
-local function pad(parent, x, y)
-    local h, v = UDim.new(0, x), UDim.new(0, y)
-    create("UIPadding", parent, {
-        PaddingLeft = h,
-        PaddingRight = h,
-        PaddingTop = v,
-        PaddingBottom = v
-    })
-end
-
-local function invokeCallback(callback, ...)
-    if type(callback) ~= "function" then
-        return
-    end
-    task.spawn(function(...)
-        local ok, err = pcall(callback, ...)
-        if not ok then
-            warn("[AreumUI]", err)
-        end
-    end, ...)
-end
-
-local function isPointer(input)
-    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
-end
--- One active tween per property. Cancelled transitions cannot run stale completions.
-
--- Animation and color bindings
--- ------------------------------------------------------------------------
-
-function Window:_tween(object, key, value, seconds, done, style, direction)
-    if self.Destroyed then
-        return
-    end
-    local active = self.moves[object]
-    if not active then
-        active = {}
-        self.moves[object] = active
-    end
-    local old = active[key]
-    if old then
-        active[key] = nil
-        old:Cancel()
-        old:Destroy()
-    end
-    if not self.Animations or seconds == 0 or object[key] == value then
+    for key, value in pairs(props) do
         object[key] = value
-        if done then
-            done()
-        end
-        return
     end
-    local timing = TweenInfo.new(seconds or 0.2, style or Enum.EasingStyle.Quart,
-        direction or Enum.EasingDirection.Out)
-    local tween = TweenService:Create(object, timing, {
-        [key] = value
-    })
-    active[key] = tween
-    tween.Completed:Once(function(state)
-        if active[key] ~= tween then
-            return
-        end
-        active[key] = nil
-        tween:Destroy()
-        if not self.Destroyed and state == Enum.PlaybackState.Completed and done then
-            done()
-        end
-    end)
-    tween:Play()
-end
--- Explicit bindings preserve user-specified colors and the selected control state.
-
-function Window:_bindColor(object, key, role)
-    local map = self.colors[object]
-    if not map then
-        -- Keep a strong reference even when only the GUI hierarchy owns the widget.
-        map = {}
-        self.colors[object] = map
-        object.Destroying:Once(function()
-            self.colors[object] = nil
-            local active = self.moves[object]
-            if active then
-                self.moves[object] = nil
-                for property, tween in pairs(active) do
-                    active[property] = nil
-                    tween:Cancel()
-                    tween:Destroy()
-                end
-            end
-        end)
-    end
-    map[key] = role
-    object[key] = type(role) == "function" and role(self.ThemeData) or self.ThemeData[role]
-end
-
-function Window:_addStroke(object)
-    self:_bindColor(create("UIStroke", object, {
-        Transparency = 0.4,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    }), "Color", "Stroke")
-end
-
-function Window:_styleSurface(object)
-    rounded(object, 9)
-    object.BackgroundTransparency = 0.04
-    self:_addStroke(object)
-    if not object:IsA("GuiButton") then
-        self:_bindColor(object, "BackgroundColor3", "Row")
-        return object
-    end
-    local hovered, pressed = false, false
-
-    local function color(themeData)
-        if pressed then
-            return themeData.Hover:Lerp(white, 0.09)
-        end
-        return hovered and themeData.Hover or themeData.Row
-    end
-    self:_bindColor(object, "BackgroundColor3", color)
-
-    local function paint()
-        self:_tween(object, "BackgroundColor3", color(self.ThemeData), 0.13)
-    end
-    object.MouseEnter:Connect(function()
-        hovered = true
-        paint()
-    end)
-    object.MouseLeave:Connect(function()
-        hovered = false
-        pressed = false
-        paint()
-    end)
-    object.InputBegan:Connect(function(input)
-        if isPointer(input) then
-            pressed = true
-            paint()
-        end
-    end)
-    object.InputEnded:Connect(function(input)
-        if isPointer(input) then
-            pressed = false
-            if input.UserInputType == Enum.UserInputType.Touch then
-                hovered = false
-            end
-            paint()
-        end
-    end)
+    object.Parent = container
     return object
 end
--- Local vector glyphs on a 24 x 24 grid. A single path may contain several strokes.
 
--- Image presets. Preserve the old Snow name and both spellings of Snowflake.
-local iconIds = {
-    Bolt = "78448098168568",
-    Check = "77216915657818",
-    Clock = "96714408085433",
-    Close = "82404346839314",
-    Code = "140013014943385",
-    Collapse = "103494810784091",
-    Diamond = "131786670465710",
-    Expand = "126811543057236",
-    Eye = "7035631382",
-    Folder = "137882818389597",
-    Grid = "134855699168308",
-    Heart = "125373934805238",
-    Home = "130068439240504",
-    Info = "76311199408449",
-    List = "1365082797",
-    Menu = "83336503449219",
-    Minus = "82235228007110",
-    Moon = "15606171585",
-    Plus = "97347592181196",
-    Search = "112577361513774",
-    Settings = "7059346373",
-    Snowflake = "105536589543550",
-    Star = "138880939782808",
-    Sun = "8509432937",
-    User = "81489458260315"
-}
-
-for name, id in pairs(iconIds) do
-    AreumUI.Icons[name] = "rbxassetid://" .. id
+local function animate(object, duration, target)
+    local info = TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(object, info, target)
+    tween:Play()
+    return tween
 end
 
-local function icon(parent, name, size, color)
-    if name == "Snow" or name == "Snowflace" then
-        name = "Snowflake"
-    end
-    local image = AreumUI.Icons[name] or formatAssetId(name)
-    return create("ImageLabel", parent, {
-        Name = "Icon",
-        AnchorPoint = center,
-        Position = fromScale(0.5, 0.5),
-        Size = fromOffset(size, size),
-        BackgroundTransparency = 1,
-        Image = image ~= "" and image or AreumUI.Icons.Grid,
-        ImageColor3 = color,
-        ScaleType = Enum.ScaleType.Fit
+local function panel(container, position, size, color, radius)
+    local frame = make("Frame", container, {
+        Position = position, Size = size,
+        BorderSizePixel = 0, BackgroundColor3 = Color3.fromHex(color)
     })
+    make("UICorner", frame, {CornerRadius = UDim.new(0, radius)})
+    return frame
 end
 
--- Show the correct artwork immediately, with a small centered tap animation.
-function Window:_setChevron(image, expanded)
-    image.Image = expanded and AreumUI.Icons.Collapse or AreumUI.Icons.Expand
-    local pulse = image:FindFirstChildOfClass("UIScale") or create("UIScale", image, {})
-    pulse.Scale = 0.83
-    self:_tween(pulse, "Scale", 1, 0.2)
-end
-
--- Notifications
--- ------------------------------------------------------------------------
--- Window:Notify({Title = "Saved", Description = "Changes applied.", Icon = "Check", Duration = 4})
--- Slot movement is independent of each card's entry and exit animations.
-local TextService = game:GetService("TextService")
-local NOTIFICATION_SOUND = "rbxassetid://107089652181213"
-local CARD_MARGIN, CARD_GAP, CARD_WIDTH = 16, 10, 344
-
-local function measureNotice(notice, width)
-    if notice.description == "" then return 56 end
-    local bounds = TextService:GetTextSize(
-        notice.description, 14, Enum.Font.Gotham, Vector2.new(math.max(1, width - 36), 10000)
-    )
-    return 62 + math.max(18, bounds.Y)
-end
-
-function Window:_layoutNotices()
-    if self.Destroyed then return end
-    local area = self.Root.AbsoluteSize
-    if area.X <= 0 or area.Y <= 0 then return end
-
-    local width = math.min(CARD_WIDTH, math.max(1, area.X - 2 * CARD_MARGIN))
-    local room = math.max(80, area.Y - 2 * CARD_MARGIN)
-    local used = 0
-
-    -- Queue overflow instead of expiring cards above the top edge of the screen.
-    local function heightOf(notice)
-        if notice.width ~= width then
-            notice.width = width
-            notice.measured = measureNotice(notice, width)
-        end
-        return math.min(room, notice.measured)
-    end
-
-    for _, notice in ipairs(self.notices) do
-        used += heightOf(notice) + CARD_GAP
-    end
-    while #self.waiting > 0 do
-        local nextNotice = self.waiting[1]
-        local height = heightOf(nextNotice)
-        if used + height > room then break end
-        table.remove(self.waiting, 1)
-        table.insert(self.notices, nextNotice)
-        used += height + CARD_GAP
-    end
-
-    local offset = CARD_MARGIN
-    for i = #self.notices, 1, -1 do
-        local notice = self.notices[i]
-        local height = heightOf(notice)
-        local target = udim2(1, -CARD_MARGIN, 1, -offset)
-        if not notice.slot then
-            self:_showNotice(notice, target, width, height)
-        else
-            notice.slot.Size = fromOffset(width, height)
-            if notice.target ~= target then
-                self:_tween(notice.slot, "Position", target, 0.32)
-            end
-        end
-        notice.target = target
-        offset += height + CARD_GAP
-    end
-end
-
-function Window:_dismissNotice(notice)
-    if self.Destroyed or notice.closing then return end
-    notice.closing = true
-    if notice.timer then
-        task.cancel(notice.timer)
-        notice.timer = nil
-    end
-
-    if not notice.slot then
-        local queued = table.find(self.waiting, notice)
-        if queued then table.remove(self.waiting, queued) end
-        self:_layoutNotices()
-        return
-    end
-
-    self:_tween(notice.card, "Position", fromOffset(32, 0), 0.2)
-    self:_tween(notice.card, "GroupTransparency", 1, 0.2, function()
-        local index = table.find(self.notices, notice)
-        if index then table.remove(self.notices, index) end
-        notice.slot:Destroy()
-        notice.slot, notice.card = nil, nil
-        self:_layoutNotices()
-    end)
-end
-
-function Window:_showNotice(notice, target, width, height)
-    local slot = create("Frame", self.Root, {
-        Name = "Notification",
-        AnchorPoint = Vector2.new(1, 1),
-        Size = fromOffset(width, height),
-        Position = target,
-        ZIndex = 50
-    })
-    local card = create("CanvasGroup", slot, {
-        Size = fromScale(1, 1),
-        Position = fromOffset(40, 8),
-        GroupTransparency = 1
-    })
-    notice.slot, notice.card = slot, card
-
-    -- Only the group opacity is animated. Theme colors belong to the inner panel.
-    local surface = rounded(create("Frame", card, {
-        Position = fromOffset(1, 1),
-        Size = udim2(1, -2, 1, -2),
-        BackgroundTransparency = 0.02
-    }), 13)
-    self:_bindColor(surface, "BackgroundColor3", function(themeData)
-        return themeData.Sidebar:Lerp(themeData.Row, 0.55)
-    end)
-    self:_addStroke(surface)
-
-    local titleLeft = 16
-    if notice.image then
-        local image = icon(surface, notice.image, 20, white)
-        image.Position = fromOffset(26, 25)
-        if notice.preset then self:_bindColor(image, "ImageColor3", "Light") end
-        titleLeft = 45
-    end
-
-    local heading = self:_label(surface, notice.title, fromOffset(titleLeft, 13),
-        udim2(1, -titleLeft - 46, 0, 24), "Text")
-    heading.Font = Enum.Font.GothamBold
-    heading.TextSize = 15
-
-    if notice.description ~= "" then
-        local body = self:_label(surface, notice.description, fromOffset(16, 41),
-            udim2(1, -32, 1, -57), "TextMuted")
-        body.TextWrapped = true
-        body.Font = Enum.Font.Gotham
-        body.TextYAlignment = Enum.TextYAlignment.Top
-    end
-
-    local close = create("TextButton", surface, {
-        Name = "Dismiss",
-        Size = fromOffset(40, 40),
-        Position = udim2(1, -42, 0, 5)
-    })
-    local cross = icon(close, "Close", 14, white)
-    self:_bindColor(cross, "ImageColor3", "TextMuted")
-    close.Activated:Connect(function()
-        self:_dismissNotice(notice)
-    end)
-
-    local track = rounded(create("Frame", surface, {
-        Position = udim2(0, 15, 1, -9),
-        Size = udim2(1, -30, 0, 2),
-        BackgroundTransparency = 0.35
-    }), 2)
-    self:_bindColor(track, "BackgroundColor3", "Stroke")
-    local meter = rounded(create("Frame", track, {
-        Size = fromScale(1, 1),
-        BackgroundTransparency = 0
-    }), 2)
-    self:_bindColor(meter, "BackgroundColor3", "Accent")
-
-    self:_tween(card, "Position", fromOffset(0, 0), 0.32)
-    self:_tween(card, "GroupTransparency", 0, 0.24)
-    playEffect(NOTIFICATION_SOUND, 0.48)
-
-    -- Lifetime starts when a queued card becomes visible, even with motion disabled.
-    if self.Animations then
-        TweenService:Create(meter, TweenInfo.new(notice.duration, Enum.EasingStyle.Linear), {
-            Size = fromScale(0, 1)
-        }):Play()
-    end
-    notice.timer = task.delay(notice.duration, function()
-        notice.timer = nil
-        self:_dismissNotice(notice)
-    end)
-end
-
-function Window:Notify(options)
-    if self.Destroyed then return end
-    options = options or {}
-    local named = options.Icon
-    if named == "Snow" or named == "Snowflace" then named = "Snowflake" end
-    local preset = AreumUI.Icons[named]
-    local image = preset or formatAssetId(named)
-    local notice = {
-        title = tostring(options.Title or "Notification"),
-        description = tostring(options.Description or options.Text or ""),
-        image = image ~= "" and image or nil,
-        preset = preset ~= nil,
-        duration = math.clamp(tonumber(options.Duration or options.Lifetime) or 5, 0.5, 3600)
-    }
-    table.insert(self.waiting, notice)
-    self:_layoutNotices()
-    return {
-        Dismiss = function()
-            self:_dismissNotice(notice)
-        end
-    }
-end
-
-Window.CreateNotification = Window.Notify
-
--- Theme selection
+local px, dim = UDim2.fromOffset, UDim2.new
+-- Access buttons and exit confirmation
 -- ------------------------------------------------------------------------
 
-function Window:GetThemes()
-    local names = {}
-    for name in pairs(AreumUI.Themes) do
-        table.insert(names, name)
-    end
-    table.sort(names)
-    return names
-end
-
-function Window:GetTheme()
-    return self.CurrentThemeName
-end
-
-function Window:UpdateBackground(value)
-    self.CustomBackground = formatAssetId(value)
-    local background = self.BgImage
-    background.Image = self.CustomBackground ~= "" and self.CustomBackground or self.ThemeData.Image
-    background.ImageTransparency = 1
-    self:_tween(background, "ImageTransparency", self.BackgroundTransparency, 0.32)
-end
-
-function Window:ResetBackground()
-    self:UpdateBackground("")
-end
-
-function Window:SetBackgroundPreset(name)
-    if AreumUI.Themes[name] then
-        self:UpdateBackground(AreumUI.Themes[name].Image)
-    end
-end
-
-function Window:SetBackgroundTransparency(value)
-    self.BackgroundTransparency = math.clamp(tonumber(value) or 0.65, 0, 1)
-    self:_tween(self.BgImage, "ImageTransparency", self.BackgroundTransparency, 0.12)
-end
-
-function Window:SetTheme(name)
-    local themeData = AreumUI.Themes[name]
-    if self.Destroyed or not themeData then
-        return false
-    end
-    self.CurrentThemeName, self.ThemeData = name, themeData
-    self.BackgroundGradient.Color = ColorSequence.new(themeData.Background, themeData.Gradient)
-    for object, map in pairs(self.colors) do
-        if object.Parent then
-            for key, role in pairs(map) do
-                self:_tween(object, key, type(role) == "function" and role(themeData) or themeData[role], 0.24)
-            end
-        end
-    end
-    if self.CustomBackground == "" then
-        self:ResetBackground()
-    end
-    self:_refreshSnow()
-    return true
-end
--- Reuse each flake until the window stops displaying the seasonal effect.
-
--- Seasonal effects
--- ------------------------------------------------------------------------
-
-function Window:_refreshSnow()
-    local enabled = not self.Destroyed and self.IsOpen and not self.Collapsed and self.SnowEnabled
-    and self.Animations and self.CurrentThemeName == "Xmas"
-    if not enabled then
-        local layer = self.SnowLayer
-        self.SnowLayer = nil
-        for _, tween in pairs(self.falls) do
-            tween:Cancel()
-            tween:Destroy()
-        end
-        table.clear(self.falls)
-        if layer then
-            layer:Destroy()
-        end
-        return
-    end
-    if self.SnowLayer then
-        return
-    end
-    local layer = create("Frame", self.MainFrame, {
-        Name = "Snow",
-        Size = fromScale(1, 1),
-        ClipsDescendants = true,
-        ZIndex = 7,
-        Active = false
+-- Button layout is separate from authentication and session management.
+local function createAction(parent, title, position, size, background, foreground)
+    local button = make("TextButton", parent, {
+        Name = title,
+        Text = title,
+        Position = position,
+        Size = size,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
+        BackgroundColor3 = Color3.fromHex(background),
+        TextColor3 = Color3.fromHex(foreground),
+        BorderSizePixel = 0,
     })
-    self.SnowLayer = layer
-    local random = Random.new()
-    for i = 1, self.SnowCount do
-        local flake = icon(layer, "Snowflake", random:NextInteger(10, 16), hex("E3F4FF"))
-        flake.Visible = false
-        flake.ImageTransparency = random:NextNumber(0.32, 0.68)
-        local function fall()
-            if self.SnowLayer ~= layer then
-                return
-            end
-            local x = random:NextNumber(0.02, 0.98)
-            flake.Position = udim2(x, 0, 0, -12)
-            flake.Visible = true
-            flake.Rotation = random:NextInteger(0, 180)
-            local tween = TweenService:Create(flake, TweenInfo.new(random:NextNumber(5, 10), Enum.EasingStyle.Linear), {
-                Position = udim2(x + random:NextNumber(-0.09, 0.09), 0, 1, 12),
-                Rotation = flake.Rotation + 165
-            })
-            self.falls[i] = tween
-            tween.Completed:Once(function(state)
-                if self.SnowLayer ~= layer then
-                    return
-                end
-                self.falls[i] = nil
-                tween:Destroy()
-                if state == Enum.PlaybackState.Completed then
-                    task.defer(fall)
-                end
-            end)
-            tween:Play()
-        end
-        task.delay((i - 1) * 4 / self.SnowCount, fall)
-    end
-end
-
-function Window:SetSnowEnabled(on)
-    self.SnowEnabled = on == true
-    self:_refreshSnow()
-end
-
-function Window:SetAnimations(on)
-    self.Animations = on == true
-    self:_refreshSnow()
-end
-
-function Window:SetTitle(text)
-    self.TitleText = tostring(text)
-    self.TitleLabel.Text = self.TitleText
-end
-
--- Mouse and touch input
--- ------------------------------------------------------------------------
-
-function Window:_finishDrag()
-    local dragState = self.drag
-    self.drag = nil
-    if dragState and dragState.finish then
-        dragState.finish()
-    end
-end
-
-function Window:_connect(signal, callback)
-    table.insert(self.Connections, signal:Connect(callback))
-end
-
-function Window:_connectInput()
-
-    self:_connect(UserInputService.InputChanged, function(input)
-        local dragState = self.drag
-        if not dragState then
-            return
-        end
-        if dragState.input.UserInputType == Enum.UserInputType.Touch then
-            if input ~= dragState.input then
-                return
-            end
-        elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
-            return
-        end
-        dragState.move(input)
-    end)
-
-    self:_connect(UserInputService.InputEnded, function(input)
-        local dragState = self.drag
-        if dragState and (input == dragState.input or (input.UserInputType == Enum.UserInputType.MouseButton1 and dragState.input.UserInputType == input.UserInputType)) then
-            self:_finishDrag()
-        end
-    end)
-
-    self:_connect(UserInputService.WindowFocusReleased, function()
-        self:_finishDrag()
-    end)
-
-    self:_connect(UserInputService.InputBegan, function(input, used)
-        if not self.ConfirmingUnload and self.ScreenGui.Enabled and not used and not UserInputService:GetFocusedTextBox()
-            and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == self.ToggleKey then
-            self:Toggle()
-        end
-    end)
-end
-
-function Window:_clampPosition(object, x, y)
-    local area, size, anchor = self.Root.AbsoluteSize, object.AbsoluteSize, object.AnchorPoint
-    local left = math.clamp(x, 0, math.max(0, area.X - size.X))
-    local top = math.clamp(y, 0, math.max(0, area.Y - size.Y))
-    object.Position = fromOffset(left + anchor.X * size.X, top + anchor.Y * size.Y)
-end
-
-function Window:_enableDragging(handle, object)
-    local moved = false
-    handle.Active = true
-    handle.InputBegan:Connect(function(input)
-        if not isPointer(input) or self.drag then
-            return
-        end
-        moved = false
-        local start = input.Position
-        local base = object.AbsolutePosition - self.Root.AbsolutePosition
-        self.drag = {
-            input = input,
-            move = function(now)
-                local delta = now.Position - start
-                if not moved and delta.Magnitude < 7 then
-                    return
-                end
-                moved = true
-                if self.moves[object] and self.moves[object].Position then
-                    self:_tween(object, "Position", object.Position, 0)
-                end
-                self:_clampPosition(object, base.X + delta.X, base.Y + delta.Y)
-            end
-        }
-    end)
-    return function()
-        return moved
-    end
-end
-
--- Mobile launcher
--- ------------------------------------------------------------------------
-
-function Window:CreateMobileButton(options)
-    options = options or {}
-    if self.MobileButton then
-        self:_finishDrag()
-        self.MobileButton:Destroy()
-    end
-    local size = math.clamp(tonumber(options.Size) or 50, 40, 100)
-    local button = self:_styleSurface(create("TextButton", self.Root, {
-        Name = "Launcher",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = options.Position or udim2(0, 14, 0.5, 0),
-        Size = fromOffset(size, size),
-        ZIndex = 30,
-        Font = Enum.Font.Gotham,
-        TextSize = 18
-    }))
-    button.UICorner.CornerRadius = UDim.new(0, options.Radius or 13)
-    self:_bindColor(button.UIStroke, "Color", "Accent")
-    self:_bindColor(button, "TextColor3", "Text")
-    button.UIStroke.Transparency = 0.05
-    local moved = options.Draggable ~= false and self:_enableDragging(button, button)
-    if options.Icon and options.Icon ~= "" then
-        icon(button, options.Icon, math.floor(size * 0.54), white)
-    else
-        button.Text = options.Text or "A"
-    end
-    button.Activated:Connect(function()
-        if not moved or not moved() then
-            playClick()
-            self:Toggle()
-        end
-    end)
-    self.MobileButton = button
+    make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
+    button.Activated:Connect(playClick)
     return button
 end
 
--- Visibility and collapse
--- ------------------------------------------------------------------------
+local function createAccessButtons(drawer, blocked)
+    local full = dim(1, -40, 0, 42)
+    local half = dim(0.5, -25, 0, 42)
+    local buttons = {}
 
--- Keep the center pivot fixed and shorten interrupted transitions.
-local function scaleWindow(window, opening, finished)
-    local target = opening and 1 or 0
-    local distance = math.abs(window.WindowScale.Scale - target)
-    local duration = (opening and 0.42 or 0.36) * math.sqrt(distance)
-    window:_tween(window.WindowScale, "Scale", target, duration, finished,
-        opening and Enum.EasingStyle.Cubic or Enum.EasingStyle.Sine,
-        opening and Enum.EasingDirection.Out or Enum.EasingDirection.InOut)
-end
+    buttons.unload = createAction(drawer, "Unload", dim(0, 20, 1, -62),
+        blocked and full or half, "B32940", "FFFFFF")
 
-function Window:SetVisible(on)
-    on = not not on
-    if self.Destroyed or self.ClosingForUnload or on == self.IsOpen then
-        return
+    -- A restricted session never creates either entry point.
+    if not blocked then
+        buttons.enter = createAction(drawer, "Enter", dim(0.5, 5, 1, -62),
+            half, "BDA5FF", "171322")
+        buttons.free = createAction(drawer, "Use free version", dim(0, 20, 1, -114),
+            full, "302B42", "E5DBFF")
     end
-    self:_finishDrag()
-    if not on and (not UserInputService.KeyboardEnabled or not self.ToggleKey) then
-        local launcher = self.MobileButton or self:CreateMobileButton()
-        launcher.Visible = true
-    end
-    self.IsOpen = on
-    self:_refreshSnow()
-    self.MainFrame.Visible = true
-    scaleWindow(self, on, function()
-        self.MainFrame.Visible = self.IsOpen
-    end)
+    return buttons
 end
 
-function Window:Open()
-    self:SetVisible(true)
-end
+-- The modal belongs to the current ScreenGui, so replacing the GUI also removes it.
+-- The same modal confirms session exits and removal of saved files.
+local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
+    prompt = prompt or {}
+    if gui:FindFirstChild("ConfirmExit") then return end
 
-function Window:Close()
-    self:SetVisible(false)
-end
-
-Window.Show, Window.Hide = Window.Open, Window.Close
-
-function Window:Toggle()
-    self:SetVisible(not self.IsOpen)
-end
-
-function Window:SetCollapsed(on)
-    on = not not on
-    if self.Destroyed or self.Collapsed == on then
-        return
-    end
-    self:_finishDrag()
-    self.Collapsed = on
-    self:_refreshSnow()
-    local frame = self.MainFrame
-    -- Keep the title bar in place as height changes around the center pivot.
-    local area = self.Root.AbsoluteSize
-    local target = on and fromOffset(self.ExpandedSize.X.Offset, 60) or self.ExpandedSize
-    local x = frame.Position.X.Scale * area.X + frame.Position.X.Offset
-    local y = frame.Position.Y.Scale * area.Y + frame.Position.Y.Offset
-    local top = math.clamp(y - frame.Size.Y.Offset / 2, 0, math.max(0, area.Y - target.Y.Offset))
-    self:_tween(frame, "Position", fromOffset(x, top + target.Y.Offset / 2), 0.26)
-    self:_setChevron(self.CollapseIcon, not on)
-    self.ContentFrame.Visible = true
-    self.Sidebar.Visible = true
-    self:_tween(frame, "Size", target, 0.26, function()
-        self.ContentFrame.Visible = not self.Collapsed
-        self.Sidebar.Visible = not self.Collapsed
-    end)
-end
-
-function Window:Collapse()
-    self:SetCollapsed(true)
-end
-
-function Window:Expand()
-    self:SetCollapsed(false)
-end
-
-function Window:ToggleCollapse()
-    self:SetCollapsed(not self.Collapsed)
-end
-
-function Window:IsCollapsed()
-    return self.Collapsed
-end
-
--- Window construction
--- ------------------------------------------------------------------------
-
-local function scroll(window, parent)
-    local s = create("ScrollingFrame", parent, {
-        Size = fromScale(1, 1),
-        CanvasSize = fromOffset(0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollingDirection = Enum.ScrollingDirection.Y,
-        ScrollBarThickness = 3
+    local overlay = make("TextButton", gui, {
+        Name = "ConfirmExit",
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 200,
+        Text = "",
+        AutoButtonColor = false,
+        BackgroundColor3 = Color3.fromHex("05040A"),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Selectable = false,
+        Active = true,
     })
-    window:_bindColor(s, "ScrollBarImageColor3", "Accent")
-    return s
+
+    local card = panel(overlay, dim(0.5, 0, 0.5, 0), dim(1, -28, 0, 204), "1B1924", 15)
+    card.AnchorPoint = Vector2.new(0.5, 0.5)
+    card.Active = true
+    make("UISizeConstraint", card, {MaxSize = Vector2.new(384, 204)})
+    make("UIStroke", card, {Color = Color3.fromHex("453B56"), Transparency = 0.25})
+
+    local function message(value, top, height, size, color, font)
+        make("TextLabel", card, {
+            Position = px(20, top),
+            Size = dim(1, -40, 0, height),
+            BackgroundTransparency = 1,
+            Text = value,
+            TextSize = size,
+            TextColor3 = Color3.fromHex(color),
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            Font = font,
+        })
+    end
+
+    message(prompt.title or "End this session?", 20, 28, 19, "FAF8FF", Enum.Font.GothamBold)
+    message(prompt.description or "Areum Hub will close. You will need to run the loader again to start a new session.",
+        57, 78, 14, "CECADB", Enum.Font.Gotham)
+
+    local half = dim(0.5, -25, 0, 44)
+    local cancel = createAction(card, "Cancel", dim(0, 20, 1, -64), half, "353140", "FAF8FF")
+    local confirm = createAction(card, prompt.action or "End session", dim(0.5, 5, 1, -64), half, "B32940", "FFFFFF")
+
+    if motion then
+        local zoom = make("UIScale", card, {Scale = 0.95})
+        animate(zoom, 0.19, {Scale = 1})
+        animate(overlay, 0.16, {BackgroundTransparency = 0.28})
+    else
+        overlay.BackgroundTransparency = 0.28
+    end
+
+    local settled = false
+    local function choose(callback)
+        if settled then return end
+        settled = true
+        overlay:Destroy()
+        callback()
+    end
+    cancel.Activated:Connect(function() choose(onCancel) end)
+    confirm.Activated:Connect(function() choose(onConfirm) end)
 end
 
-local function getGuiParent()
-    local ok, result = pcall(function()
-        return type(gethui) == "function" and gethui()
-    end)
-    if ok and typeof(result) == "Instance" then
+local initializeProfiles, flushBeforeExit
+
+local function requestWindowExit(window)
+    window.ConfirmingUnload = true
+    confirmExit(window.ScreenGui, function()
+        if flushBeforeExit and not flushBeforeExit() then
+            window.ConfirmingUnload = false
+            return
+        end
+        window:Destroy()
+    end, function()
+        window.ConfirmingUnload = false
+    end, window.Animations)
+end
+
+-- Loading screen and access drawer
+-- ------------------------------------------------------------------------
+
+local function createSplash()
+    local parent = playerGui
+
+    local gui = make("ScreenGui", parent, {
+        Name = "AreumStartup", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 10000000,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    })
+    local shade = make("Frame", gui, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(2, 2), BackgroundColor3 = Color3.fromHex("040309"),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Active = true
+    })
+    -- Only the dimmer is oversized. The cards use the actual screen bounds.
+    local viewport = make("Frame", gui, {
+        BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2
+    })
+    local stack = make("Frame", viewport, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = dim(1, -32, 0, 154), BackgroundTransparency = 1
+    })
+    make("UISizeConstraint", stack, {MaxSize = Vector2.new(386, 154)})
+    local card = make("CanvasGroup", stack, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = dim(0.5, 0, 0.5, 10),
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1
+    })
+    panel(card, px(0, 0), UDim2.fromScale(1, 1), "14131B", 16)
+
+    local function text(value, x, y, width, size, color)
+        return make("TextLabel", card, {
+            Position = px(x, y), Size = dim(1, -width, 0, 26),
+            BackgroundTransparency = 1, Text = value, TextSize = size,
+            TextColor3 = Color3.fromHex(color), Font = Enum.Font.GothamMedium,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
+        })
+    end
+
+    -- Stagger the start once so all three bars keep the same rhythm.
+    local mark = panel(card, px(24, 23), px(42, 42), "2B203D", 13)
+    local pulses = {}
+    local pulseInfo = TweenInfo.new(0.54, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+    for index = 1, 3 do
+        local bar = panel(mark, dim(0, 13 + (index - 1) * 8, 0.5, 0), px(3, 8), "DAC6FF", 4)
+        bar.AnchorPoint = Vector2.new(0.5, 0.5)
+        bar.BackgroundTransparency = 0.35
+        local pulse = TweenService:Create(bar, pulseInfo, {
+            Size = px(3, 25), BackgroundTransparency = 0
+        })
+        pulses[index] = pulse
+        task.delay((index - 1) * 0.18, function()
+            if pulses[index] and bar.Parent then pulse:Play() end
+        end)
+    end
+    text("Areum Hub", 80, 20, 98, 20, "FAF8FF")
+    local subtitle = text("Starting up", 80, 43, 98, 12, "C0B2DB")
+    local status = text("Preparing libraries", 24, 84, 105, 13, "E8E3F7")
+    local count = text("", 24, 84, 48, 12, "CFAEFF")
+    count.TextXAlignment = Enum.TextXAlignment.Right
+    local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "312B3C", 4)
+    local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "BDA5FF", 4)
+
+    animate(shade, 0.32, {BackgroundTransparency = 0.19})
+    animate(card, 0.36, {GroupTransparency = 0, Position = dim(0.5, 0, 0.5, 0)})
+
+    local splash = {}
+    function splash:update(stage, detail, completed, total)
+        subtitle.Text = stage
+        status.Text = detail
+        count.Text = string.format("%d / %d", completed, total)
+        animate(fill, 0.25, {Size = dim(completed / total, 0, 1, 0)})
+    end
+
+    -- The drawer is a sibling of the card. Only the drawer slides through the
+    -- clipping frame, so the loading card remains readable during the reveal.
+    function splash:requestKey(state)
+        local ban = state.ban
+        local blocked = ban ~= nil or state.status == "terminated"
+        local height = blocked and 280 or (canStore and 274 or 242)
+        local extra = height + 10
+        local groupScale = make("UIScale", stack, {Scale = 1})
+        local function fit()
+            local area = viewport.AbsoluteSize
+            groupScale.Scale = math.max(0.1, math.min(1, (area.Y - 20) / (154 + extra)))
+        end
+        local resize = viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            fit()
+            animate(stack, 0.18, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
+        end)
+        fit()
+
+        local clip = make("Frame", stack, {
+            Name = "DrawerClip", Position = px(0, 164), Size = dim(1, 0, 0, height),
+            BackgroundTransparency = 1, ClipsDescendants = true
+        })
+        local drawer = panel(clip, px(0, -height), dim(1, 0, 0, height), "14131B", 16)
+        local function caption(value, y)
+            return make("TextLabel", drawer, {
+                Position = px(20, y), Size = dim(1, -40, 0, 22),
+                Text = value, BackgroundTransparency = 1,
+                Font = Enum.Font.GothamMedium, TextSize = 14,
+                TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
+            })
+        end
+        caption(blocked and "Access restricted" or "Premium key", 14)
+        local input = make("TextBox", drawer, {
+            Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
+            BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
+            ClearTextOnFocus = false, TextEditable = not blocked, Active = not blocked,
+            Text = "", PlaceholderText = blocked and "Access restricted" or "Enter your key",
+            TextColor3 = Color3.fromHex("FAF8FF"), PlaceholderColor3 = Color3.fromHex("AAA7BB"),
+            Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+            ClipsDescendants = true, MultiLine = false
+        })
+        make("UICorner", input, {CornerRadius = UDim.new(0, 9)})
+        make("UIPadding", input, {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})
+        local border = make("UIStroke", input, {
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromHex("393745")
+        })
+        input.Focused:Connect(function()
+            animate(border, 0.16, {Color = Color3.fromHex("A48AE2")})
+        end)
+
+        local buttons = createAccessButtons(drawer, blocked)
+        local errorColor = Color3.fromHex("FFA6AE")
+        local confirming = false
+        local resolved = false
+        local decision = Instance.new("BindableEvent")
+        local function finish(result)
+            if resolved then return end
+            resolved = true
+            input.Text = ""
+            input.TextEditable = false
+            decision:Fire(result)
+        end
+        -- Pausing the drawer leaves the key and the attempt count untouched.
+        buttons.unload.Activated:Connect(function()
+            if resolved or confirming then return end
+            confirming = true
+            input.TextEditable = false
+            confirmExit(gui, function()
+                finish("cancel")
+            end, function()
+                confirming = false
+                input.TextEditable = not blocked
+            end, true)
+        end)
+
+        if blocked then
+            local message = make("ScrollingFrame", drawer, {
+                Position = px(20, 94), Size = dim(1, -40, 0, height - 164),
+                BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+                ScrollingDirection = Enum.ScrollingDirection.Y,
+                CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
+            })
+            local notice
+            if ban then
+                local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
+                if reason == "" then reason = "No reason given." end
+                notice = "User is banned from using this loader.\nReason: " .. reason
+                if ban.UnbanDate then
+                    notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
+                else
+                    notice ..= "\nThis ban is permanent."
+                end
+            else
+                notice = "This key is assigned to another Roblox account. "
+                    .. "Your session has ended. Reload the script to continue."
+            end
+            make("TextLabel", message, {
+                Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                Text = notice, TextWrapped = true, TextColor3 = errorColor,
+                TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+                Font = Enum.Font.GothamMedium, TextSize = 16, BackgroundTransparency = 1
+            })
+        else
+            local enter, free = buttons.enter, buttons.free
+            if canStore then
+                local note = caption("Premium keys are saved locally as plain text.", 116)
+                note.TextSize = 12
+                note.TextColor3 = Color3.fromHex("B7B3C5")
+                note.TextWrapped = true
+                note.Size = dim(1, -40, 0, 34)
+            end
+            local hint = caption(state.remaining == 1 and "1 attempt remaining"
+                or tostring(state.remaining) .. " attempts remaining", 93)
+            hint.TextColor3 = Color3.fromHex("B7B3C5")
+            hint.TextSize = 13
+            local pending = false
+
+            -- Both plans share the same ban check. A wrong owner ends this session.
+            local function submit(useFree)
+                if resolved or pending or confirming then return end
+                local key = input.Text:match("^%s*(.-)%s*$")
+                if not useFree and key == "" then
+                    hint.Text = "Enter a key to continue."
+                    return
+                end
+                pending = true
+                input.TextEditable = false
+                hint.Text = "Checking access..."
+                local ok, reply
+                if useFree then
+                    ok, reply = pcall(authSession.UseFree, authSession)
+                else
+                    ok, reply = pcall(authSession.CheckKey, authSession, key)
+                end
+                if not ok then reply = {status = "unavailable"} end
+                if resolved then return end
+
+                if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
+                    enter:Destroy()
+                    free:Destroy()
+                    if reply.status == "accepted" and reply.plan == "Premium" then
+                        rememberKey(key)
+                    end
+                    finish(reply)
+                    return
+                end
+                pending = false
+                enter.Text = "Enter"
+                input.TextEditable = true
+                hint.TextColor3 = errorColor
+                animate(border, 0.16, {Color = errorColor})
+                if reply.status == "locked" then
+                    hint.Text = "Too many attempts. Unloading..."
+                    finish("limit")
+                elseif reply.status == "invalid" then
+                    input.Text = ""
+                    hint.Text = reply.remaining == 1 and "Invalid key. 1 attempt left."
+                        or "Invalid key. 2 attempts left."
+                else
+                    hint.Text = "Key verification unavailable."
+                end
+            end
+            enter.Activated:Connect(function() submit(false) end)
+            free.Activated:Connect(function() submit(true) end)
+            input.FocusLost:Connect(function(pressedEnter)
+                animate(border, 0.16, {Color = Color3.fromHex("393745")})
+                if pressedEnter then submit(false) end
+            end)
+            input.ReturnPressedFromOnScreenKeyboard:Connect(function() submit(false) end)
+        end
+
+        animate(stack, 0.36, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
+        animate(drawer, 0.40, {Position = px(0, 0)})
+        local result = decision.Event:Wait()
+        decision:Destroy()
+        resize:Disconnect()
+        if result == "limit" then task.wait(0.65) end
+        animate(drawer, 0.24, {Position = px(0, -height)})
+        animate(stack, 0.3, {Position = dim(0.5, 0, 0.5, 0)})
+        animate(groupScale, 0.3, {Scale = 1})
+        task.wait(0.31)
+        clip:Destroy()
+        groupScale:Destroy()
         return result
     end
-    return game:GetService("CoreGui")
+
+    function splash:finish(success, total)
+        if success == nil then
+            subtitle.Text = "Unloading"
+            status.Text = "Startup cancelled"
+        elseif success then
+            self:update("Ready", "Interface loaded", total, total)
+            task.wait(0.32)
+        else
+            subtitle.Text = "Startup stopped"
+            status.Text = "See console for details"
+            status.TextColor3 = Color3.fromHex("FFADBB")
+            task.wait(2)
+        end
+        for _, pulse in ipairs(pulses) do
+            pulse:Cancel()
+            pulse:Destroy()
+        end
+        table.clear(pulses)
+        animate(shade, 0.28, {BackgroundTransparency = 1})
+        animate(card, 0.26, {GroupTransparency = 1, Position = dim(0.5, 0, 0.5, -8)})
+        task.wait(0.29)
+        gui:Destroy()
+    end
+    return splash
 end
 
-function AreumUI:CreateWindow(config)
-    config = config or {}
-    local window = setmetatable({
-        Connections = {},
-        Tabs = {},
-        TabButtons = {},
-        Pages = {},
-        falls = {},
-        notices = {},
-        waiting = {},
-        colors = {},
-        moves = setmetatable({}, {
-            __mode = "k"
-        }),
-        Collapsed = false,
-        IsOpen = false,
-        Destroyed = false,
-        Animations = config.Animations ~= false,
-        SnowEnabled = config.SnowEnabled ~= false,
-        SnowCount = math.clamp(math.floor(tonumber(config.SnowCount) or 24), 1, 60),
-        BackgroundTransparency = math.clamp(tonumber(config.BackgroundTransparency) or 0.65, 0, 1),
-        ToggleKey = config.ToggleKey,
-        CurrentThemeName = AreumUI.Themes[config.Theme] and config.Theme or "Violet"
-    }, Window)
-    if window.ToggleKey == nil then
-        window.ToggleKey = Enum.KeyCode.LeftControl
-    end
-    window.ThemeData = AreumUI.Themes[window.CurrentThemeName]
-    local parent, name = config.Parent or getGuiParent(), config.Name or "AreumHub_Universal"
-    local old = parent:FindFirstChild(name)
-    if config.ReplaceExisting ~= false and old and old:IsA("ScreenGui") and old:GetAttribute("AreumUI") == true then
-        old:Destroy()
-    end
-    local gui = create("ScreenGui", parent, {
-        Name = name,
-        ResetOnSpawn = false,
-        DisplayOrder = config.DisplayOrder or 9999999,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        IgnoreGuiInset = true
-    })
-    gui:SetAttribute("AreumUI", true)
-    window.ScreenGui = gui
-    local root = create("Frame", gui, {
-        Name = "Root",
-        Size = fromScale(1, 1)
-    })
-    window.Root = root
-    local main = rounded(create("Frame", root, {
-        Name = "Window",
-        AnchorPoint = center,
-        Position = fromScale(0.5, 0.5),
-        ClipsDescendants = true,
-        Visible = false,
-        Size = fromOffset(720, 470)
-    }), 13)
-    window.MainFrame = main
-    window:_addStroke(main)
-    window.WindowScale = create("UIScale", main, {
-        Scale = 0
-    })
-    -- The gradient affects only this background, never the text or controls.
-    local background = rounded(create("Frame", main, {
-        Name = "Gradient",
-        Size = fromScale(1, 1),
-        BackgroundColor3 = rgb(255, 255, 255),
-        BackgroundTransparency = 0
-    }), 13)
-    window.BackgroundGradient = create("UIGradient", background, {
-        Rotation = 125,
-        Color = ColorSequence.new(window.ThemeData.Background, window.ThemeData.Gradient)
-    })
-    window.BgImage = rounded(create("ImageLabel", main, {
-        Name = "Artwork",
-        Size = fromScale(1, 1),
-        ScaleType = Enum.ScaleType.Crop,
-        ZIndex = 2
-    }), 13)
-    window:UpdateBackground(config.CustomBackground)
-    local bar = create("Frame", main, {
-        Name = "Header",
-        Size = udim2(1, 0, 0, 60),
-        ZIndex = 10
-    })
-    window.Topbar = bar
-    local handle = create("Frame", bar, {
-        Size = udim2(1, -145, 1, 0)
-    })
-    window.TitleAccent = rounded(create("Frame", handle, {
-        Name = "TitleAccent",
-        Position = fromOffset(15, 18),
-        Size = fromOffset(4, 24),
-        BackgroundTransparency = 0
-    }), 3)
-    window:_bindColor(window.TitleAccent, "BackgroundColor3", "Accent")
-    window.TitleLabel = window:_label(handle, "", fromOffset(29, 0), udim2(1, -32, 1, 0), "Light")
-    window.TitleLabel.Font = Enum.Font.GothamBold
-    window:SetTitle(config.Title or "Areum Hub")
-
-    local function action(name, glyph, right, callback)
-        local button = window:_styleSurface(create("TextButton", bar, {
-            Name = name,
-            AnchorPoint = Vector2.new(1, 0.5),
-            Position = udim2(1, -right, 0.5, 0),
-            Size = fromOffset(40, 40)
-        }))
-        button.Activated:Connect(callback)
-        window[name .. "Button"] = button
-        return icon(button, glyph, 19, name == "Unload" and hex("FF8997") or white)
-    end
-    window.CollapseIcon = action("Collapse", "Collapse", 102, function()
-        window:ToggleCollapse()
-    end)
-    action("Hide", "Minus", 56, function()
-        window:Hide()
-    end)
-    -- Let the host confirm user-initiated exits. Destroy stays immediate for cleanup.
-    window.OnUnloadRequest = config.OnUnloadRequest
-    action("Unload", "Close", 10, function()
-        window:RequestUnload()
-    end)
-    local side = rounded(create("Frame", main, {
-        Name = "Navigation",
-        Position = fromOffset(12, 64),
-        ZIndex = 4,
-        BackgroundTransparency = 0.07,
-        ClipsDescendants = true
-    }), 10)
-    window.Sidebar = side
-    window:_bindColor(side, "BackgroundColor3", "Sidebar")
-    local tabs = scroll(window, side)
-    tabs.Position = fromOffset(7, 7)
-    tabs.Size = udim2(1, -14, 1, -14)
-    window.TabContainer = tabs
-    local layout = list(tabs, 5)
-    local content = create("Frame", main, {
-        Name = "Pages",
-        ZIndex = 4,
-        ClipsDescendants = true
-    })
-    window.ContentFrame = content
-    local requested = config.Size or Vector2.new(720, 470)
-
-    local function resize()
-        local a = root.AbsoluteSize
-        local width = math.min(requested.X, math.max(1, a.X - 20))
-        local height = math.min(requested.Y, math.max(60, a.Y - 20))
-        window:_finishDrag()
-        window.ExpandedSize = fromOffset(width, height)
-        window:_tween(main, "Size", window.Collapsed and fromOffset(width, 60) or window.ExpandedSize, 0)
-        window:_tween(main, "Position", fromScale(0.5, 0.5), 0)
-        content.Visible = not window.Collapsed
-        side.Visible = not window.Collapsed
-        local compact = width < 550
-        window.Compact = compact
-        window.TitleLabel.TextSize = compact and 16 or 21
-        side.Size = compact and udim2(1, -24, 0, 58) or udim2(0, 166, 1, -76)
-        content.Position = compact and fromOffset(12, 130) or fromOffset(190, 64)
-        content.Size = compact and udim2(1, -24, 1, -142) or udim2(1, -202, 1, -76)
-        tabs.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
-        tabs.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
-        layout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
-        tabs.CanvasPosition = Vector2.zero
-        for _, button in pairs(window.TabButtons) do
-            button.Size = compact and fromOffset(132, 42) or udim2(1, -3, 0, 44)
-        end
-        if window.MobileButton then
-            local position = window.MobileButton.AbsolutePosition - root.AbsolutePosition
-            window:_clampPosition(window.MobileButton, position.X, position.Y)
-        end
-    end
-
-    window:_connect(root:GetPropertyChangedSignal("AbsoluteSize"), function()
-        resize()
-        window:_layoutNotices()
-    end)
-    resize()
-    window:_connectInput()
-    if config.Draggable ~= false then
-        window:_enableDragging(handle, main)
-    end
-    local mobile = config.MobileButton == true and {} or config.MobileButton
-    if type(mobile) == "table" and mobile.Enabled ~= false and (UserInputService.TouchEnabled or mobile.MobileOnly == false) then
-        window:CreateMobileButton(mobile)
-    end
-
-    window:_connect(gui.Destroying, function()
-        window:Destroy(true)
-    end)
-    if config.StartOpen ~= false then
-        window:Open()
-    elseif not window.MobileButton and (not UserInputService.KeyboardEnabled or not window.ToggleKey) then
-        window:CreateMobileButton()
-    end
-    return window
-end
-
--- Tabs and navigation
+-- Startup progress and plan selection
 -- ------------------------------------------------------------------------
 
-function Window:CreateTab(name, preset)
-    if type(name) == "table" then
-        name, preset = name.Name, name.Icon
-    end
-    name = tostring(name or "Category")
-    if self.Tabs[name] then
-        return self.Tabs[name]
-    end
-    local page = scroll(self, self.ContentFrame)
-    page.Name, page.Visible = name, false
-    pad(page, 5, 4)
-    list(page, 9)
-    local button = rounded(create("TextButton", self.TabContainer, {
-        Name = name,
-        Size = self.Compact and fromOffset(132, 42) or udim2(1, -3, 0, 44)
-    }))
-    self:_bindColor(button, "BackgroundColor3", "Accent")
-    local mark = rounded(create("Frame", button, {
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = fromScale(0, 0.5),
-        Size = fromOffset(3, 0),
-        BackgroundTransparency = 0
-    }), 3)
-    self:_bindColor(mark, "BackgroundColor3", "Accent")
-    local tab = setmetatable({
-        Window = self,
-        Name = name,
-        Page = page,
-        Button = button,
-        Indicator = mark,
-        Label = self:_label(button, name, fromOffset(0, 0), fromScale(1, 1), function(themeData)
-            return self.ActiveTab == name and themeData.Text or themeData.TextMuted
-        end)
-    }, Tab)
-    tab:SetIcon(preset)
-    self.Tabs[name], self.Pages[name], self.TabButtons[name] = tab, page, button
-    button.Activated:Connect(function()
-        self:SelectTab(name)
-    end)
-    button.MouseEnter:Connect(function()
-        if self.ActiveTab ~= name then
-            self:_tween(button, "BackgroundTransparency", 0.88, 0.12)
-        end
-    end)
-    button.MouseLeave:Connect(function()
-        if self.ActiveTab ~= name then
-            self:_tween(button, "BackgroundTransparency", 1, 0.12)
-        end
-    end)
-    if not self.ActiveTab then
-        self:SelectTab(name)
-    end
-    return tab
+local Window
+local splash = createSplash()
+local total = 6 + 1 + #libraryList * 3 + 5 -- Auth, data, prompt, libraries and window.
+local started = 0
+local currentStage = "Preparing startup"
+
+local function stage(section, detail)
+    currentStage = detail
+    splash:update(section, detail, started, total)
+    started += 1
+    -- Give the new status time to render before synchronous work begins.
+    task.wait(0.13)
 end
 
-Window.CreateCategory = Window.CreateTab
+-- Recheck access after selection and before loading any main UI modules.
+local function authorize()
+    local auth, data = loadAccess(stage)
+    authSession = auth.new(data)
+    local state = authSession:Status()
+    if state.status == "ready" and resumePremium(auth, data) then
+        stage("Access", "Premium key verified")
+        activePlan = "Premium"
+        return true
+    end
+    stage("Access", state.ban and "Access restricted" or "Choose your plan")
+    while true do
+        if state.status == "banned" or state.status == "terminated" then
+            local message = state.status == "banned" and "Access restricted" or "Session terminated"
+            splash:update("Access", message, started, total)
+            splash:requestKey(state) -- Only Unload is available.
+            return false
+        end
+        if state.status ~= "ready" then return false end
 
-function Tab:SetIcon(preset)
-    if self.Icon then
-        self.Icon:Destroy()
-        self.Icon = nil
+        local result = splash:requestKey(state)
+        if type(result) ~= "table" then return false end
+        if result.status == "accepted" and (result.plan == "Free" or result.plan == "Premium") then
+            state = authSession:Status()
+            if state.status == "ready" then
+                activePlan = result.plan
+                return true
+            end
+        else
+            state = result
+        end
     end
-    if preset and preset ~= "" then
-        self.Icon = icon(self.Button, preset, 19, white)
-        self.Icon.Position = udim2(0, 22, 0.5, 0)
-    end
-    local left = self.Icon and 41 or 13
-    self.Label.Position = fromOffset(left, 0)
-    self.Label.Size = udim2(1, -left - 4, 1, 0)
 end
 
-function Window:SelectTab(name)
-    local tab = self.Tabs[name]
-    if not tab or self.ActiveTab == name then
+-- Main window and plan display
+-- ------------------------------------------------------------------------
+
+-- MM2 session ---------------------------------------------------------------
+-- Read current settings through _G.AreumMM2.Parameters.<id>.
+-- One-shot clicks live in Actions for one tick and are never saved or replayed.
+local Players = game:GetService("Players")
+local TICK_SECONDS = 0.1
+local settings = {}
+local entries = {}
+local parameters = {auto_save = false, auto_load = "Off"}
+local actions = {}
+local runtime = {
+    Parameters = parameters,
+    Actions = actions,
+    Running = false,
+    Tick = 0,
+    SelectedUserId = nil,
+}
+
+local stopped = false
+local loopThread
+local cancelAutoSave
+local playerIds = {}
+local playerLabels = {}
+
+-- Local visual overrides only. Keep the original values for unload.
+local Lighting = game:GetService("Lighting")
+local bright = {
+    Ambient = Color3.new(1, 1, 1),
+    OutdoorAmbient = Color3.new(1, 1, 1),
+    Brightness = 2,
+    GlobalShadows = false,
+}
+local originalLight
+local skyFaces = {"SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp"}
+local sky, originalFaces, appliedImage
+local visualSettings = {}
+local roleBox
+
+local function setFullbright(enabled)
+    if enabled and not originalLight then
+        originalLight = {}
+        for key, value in pairs(bright) do
+            originalLight[key] = Lighting[key]
+            Lighting[key] = value
+        end
+    elseif not enabled and originalLight then
+        for key, value in pairs(originalLight) do
+            if Lighting[key] == bright[key] then Lighting[key] = value end
+        end
+        originalLight = nil
+    end
+end
+
+local function restoreSky()
+    if not sky then return end
+    if originalFaces then
+        for key, value in pairs(originalFaces) do
+            if sky[key] == appliedImage then sky[key] = value end
+        end
+    else
+        sky:Destroy()
+    end
+    sky, originalFaces, appliedImage = nil, nil, nil
+end
+
+local function updateSky(enabled, text, notify)
+    local input = tostring(text or ""):match("^%s*(.-)%s*$")
+    local id = input:match("^rbxassetid://(%d+)$") or input:match("^(%d+)$")
+    if not enabled or not id or not id:find("[1-9]") then
+        restoreSky()
+        if enabled and notify then
+            Window:Notify({Title = "Skybox", Description = "Enter a positive image ID or rbxassetid:// ID.", Icon = "Info"})
+        end
         return
     end
-    self:_finishDrag()
 
-    local function style(tab, on)
-        tab.Page.Visible = on
-        self:_tween(tab.Button, "BackgroundTransparency", on and 0.74 or 1)
-        self:_tween(tab.Label, "TextColor3", on and self.ThemeData.Text or self.ThemeData.TextMuted)
-        self:_tween(tab.Indicator, "Size", fromOffset(3, on and 24 or 0))
+    local image = "rbxassetid://" .. id
+    if sky and sky.Parent ~= Lighting then restoreSky() end
+    if image == appliedImage then return end
+    if not sky then
+        sky = Lighting:FindFirstChildOfClass("Sky")
+        if sky then
+            originalFaces = {}
+            for _, key in ipairs(skyFaces) do originalFaces[key] = sky[key] end
+        else
+            sky = Instance.new("Sky")
+        end
     end
-    if self.ActiveTab then
-        style(self.Tabs[self.ActiveTab], false)
-    end
-    self.ActiveTab = name
-    style(tab, true)
-    tab.Page.Position = fromOffset(12, 0)
-    self:_tween(tab.Page, "Position", fromOffset(0, 0), 0.28)
+    appliedImage = image
+    for _, key in ipairs(skyFaces) do sky[key] = image end
+    if not sky.Parent then sky.Parent = Lighting end
 end
 
--- Shared rows and labels
--- ------------------------------------------------------------------------
+local function DetermineRole(player: Player, character: Model?)
+    if not player then return "Unknown" end
+    local alive = player:GetAttribute("Alive")
+    if alive == false then return "Dead" end
+    if not character then return "Unknown" end
 
-function Tab:_row(height, interactive)
-    return self.Window:_styleSurface(create(interactive and "TextButton" or "Frame", self.Page, {
-        Size = udim2(1, -5, 0, height)
-    }))
-end
-
-function Tab:CreateSection(title)
-    local text = self.Window:_label(self.Page, title or "Section", fromOffset(0, 0), udim2(1, -6, 0, 30), "Light")
-    text.Font = Enum.Font.GothamBold
-    return text
-end
-
-function Tab:CreateInfoBox(options)
-    options = options or {}
-    local row = self:_row(0)
-    row.AutomaticSize = Enum.AutomaticSize.Y
-    pad(row, 15, 12)
-    list(row, 6)
-    local heading = self.Window:_label(row, options.Name or "Info", fromOffset(0, 0), udim2(1, 0, 0, 20))
-    heading.Font = Enum.Font.GothamBold
-    local body = self.Window:_label(row, options.Text or "", fromOffset(0, 0), udim2(1, 0, 0, 0), "TextMuted")
-    body.LayoutOrder, body.TextSize = 1, 13
-    body.TextTruncate = Enum.TextTruncate.None
-    body.TextWrapped = true
-    body.AutomaticSize = Enum.AutomaticSize.Y
-    return body
-end
-
--- Buttons
--- ------------------------------------------------------------------------
-
-function Tab:CreateButton(options)
-    options = options or {}
-    local button = self:_row(48, true)
-    self.Window:_label(button, options.Name or "Button", fromOffset(15, 0), udim2(1, -55, 1, 0))
-    local arrow = icon(button, "Expand", 16, white)
-    arrow.Rotation = -90
-    arrow.Position = udim2(1, -23, 0.5, 0)
-    button.Activated:Connect(function()
-        invokeCallback(options.Callback)
-    end)
-    return button
-end
-
-function Tab:CreateSystemButton(options)
-    options = options or {}
-    local window = self.Window
-    local button = rounded(create("TextButton", self.Page, {
-        Size = udim2(1, -5, 0, 46),
-        Text = options.Name or "Action",
-        Font = Enum.Font.GothamBold,
-        BackgroundTransparency = 0
-    }))
-    local hover = false
-
-    local function color(themeData)
-        local baseColor = options.Color or themeData.Accent
-        return hover and baseColor:Lerp(white, 0.12) or baseColor
-    end
-    window:_bindColor(button, "BackgroundColor3", color)
-    window:_bindColor(button, "TextColor3", function(themeData)
-        local baseColor = options.Color or themeData.Accent
-        return options.TextColor or ((baseColor.R * 0.299 + baseColor.G * 0.587 + baseColor.B * 0.114) > 0.56 and hex("151320") or white)
-    end)
-    button.MouseEnter:Connect(function()
-        hover = true
-        window:_tween(button, "BackgroundColor3", color(window.ThemeData), 0.13)
-    end)
-    button.MouseLeave:Connect(function()
-        hover = false
-        window:_tween(button, "BackgroundColor3", color(window.ThemeData), 0.13)
-    end)
-    button.Activated:Connect(function()
-        invokeCallback(options.Callback)
-    end)
-    return button
-end
-
--- Toggle switch
--- ------------------------------------------------------------------------
-
-function Tab:CreateToggle(options)
-    options = options or {}
-    local window, button, state = self.Window, self:_row(50, true), options.Default == true
-    window:_label(button, options.Name or "Toggle", fromOffset(15, 0), udim2(1, -90, 1, 0))
-    local track = rounded(create("Frame", button, {
-        Position = udim2(1, -60, 0.5, -12),
-        Size = fromOffset(45, 24),
-        BackgroundTransparency = 0
-    }), 20)
-
-    local function color(themeData)
-        return state and themeData.Accent or hex("504F60")
-    end
-    window:_bindColor(track, "BackgroundColor3", color)
-    local knob = rounded(create("Frame", track, {
-        Size = fromOffset(18, 18),
-        Position = fromOffset(state and 24 or 3, 3),
-        BackgroundColor3 = white,
-        BackgroundTransparency = 0
-    }), 20)
-    local control = {}
-
-    function control:Get()
-        return state
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    local function hasTool(name)
+        return character:FindFirstChild(name) ~= nil
+            or (backpack ~= nil and backpack:FindFirstChild(name) ~= nil)
     end
 
-    function control:Set(v, silent)
-        v = v == true
-        if state == v then
+    if hasTool("Knife") then return "Murderer" end
+    if hasTool("Gun") then return "Sheriff" end
+    if alive == true then return "Innocent" end
+    return "Unknown"
+end
+
+-- Client-side effects share the existing tick and are discarded on unload.
+local function createLocalEffects()
+    local localPlayer = Players.LocalPlayer
+    local collection = game:GetService("CollectionService")
+    local folder = Instance.new("Folder")
+    folder.Name = "AreumLocalEffects"
+    folder.Parent = workspace
+
+    -- Record values separately for each character and only write on changes.
+    local humanoid
+    local saved, applied = {}, {}
+    local function override(key, value)
+        if value == nil then
+            if saved[key] ~= nil and humanoid.Parent and humanoid[key] == applied[key] then
+                humanoid[key] = saved[key]
+            end
+            saved[key], applied[key] = nil, nil
+        elseif applied[key] ~= value or humanoid[key] ~= value then
+            if saved[key] == nil then saved[key] = humanoid[key] end
+            humanoid[key] = value
+            applied[key] = value
+        end
+    end
+
+    local function resetMovement()
+        if not humanoid then return end
+        override("WalkSpeed", nil)
+        override("JumpPower", nil)
+        override("UseJumpPower", nil)
+        humanoid = nil
+    end
+
+    local function movement(character, values)
+        local current = character and character:FindFirstChildOfClass("Humanoid")
+        if current ~= humanoid then
+            resetMovement()
+            humanoid = current
+        end
+        if not humanoid then return end
+        override("WalkSpeed", values.walkspeed and values.walkspeed_speed or nil)
+        override("UseJumpPower", values.jumppower and true or nil)
+        override("JumpPower", values.jumppower and values.jumppower_strengh or nil)
+    end
+
+    -- The top of this four-stud slab is exactly ten studs above destruction.
+    local floor
+    local function antiVoid(character, enabled)
+        local root = enabled and character and character:FindFirstChild("HumanoidRootPart")
+        if not root and not floor then return end
+        local height = workspace.FallenPartsDestroyHeight
+        if not root or height ~= height or math.abs(height) == math.huge then
+            if floor then
+                floor:Destroy()
+                floor = nil
+            end
             return
         end
-        state = v
-        window:_tween(track, "BackgroundColor3", color(window.ThemeData))
-        window:_tween(knob, "Position", fromOffset(state and 24 or 3, 3))
-        if not silent then
-            invokeCallback(options.Callback, state)
+        if not floor then
+            floor = Instance.new("Part")
+            floor.Name = "VoidGuard"
+            floor.Size = Vector3.new(512, 4, 512)
+            floor.Anchored = true
+            floor.CanCollide = true
+            floor.CanTouch = false
+            floor.Transparency = 1
+            floor.CastShadow = false
+        end
+        local pos = root.Position
+        local center = floor.Position
+        if not floor.Parent or center.Y ~= height + 8
+            or math.abs(center.X - pos.X) > 128 or math.abs(center.Z - pos.Z) > 128 then
+            floor.Position = Vector3.new(pos.X, height + 8, pos.Z)
+            floor.Parent = folder
         end
     end
 
-    function control:Toggle()
-        self:Set(not state)
-    end
+    -- Suppress contact with other avatars locally, including heads and accessories.
+    -- Keep our own collision with the world and the void guard intact.
+    local tracked = {}
+    local physicsConnection, joined, left
 
-    function control:Destroy()
-        button:Destroy()
-    end
-    button.Activated:Connect(function()
-        control:Toggle()
-    end)
-    return control
-end
-
--- Text input
--- ------------------------------------------------------------------------
-
-function Tab:CreateTextBox(options)
-    options = options or {}
-    local window, row = self.Window, self:_row(58)
-    window:_label(row, options.Name or "Text", fromOffset(15, 0), udim2(0.43, -18, 1, 0))
-    local box = rounded(create("TextBox", row, {
-        Size = udim2(0.56, -12, 0, 36),
-        Position = udim2(0.44, 0, 0.5, -18),
-        BackgroundTransparency = 0,
-        PlaceholderText = options.Placeholder or "Enter text...",
-        Text = tostring(options.Default or ""),
-        ClearTextOnFocus = false,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ClipsDescendants = true
-    }))
-    pad(box, 9, 0)
-    window:_bindColor(box, "BackgroundColor3", "Sidebar")
-    window:_bindColor(box, "TextColor3", "Light")
-    window:_bindColor(box, "PlaceholderColor3", "Placeholder")
-    local edge = create("UIStroke", box, {
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    })
-    window:_bindColor(edge, "Color", function(themeData)
-        return box:IsFocused() and themeData.Accent or themeData.Stroke
-    end)
-    box.Focused:Connect(function()
-        window:_tween(edge, "Color", window.ThemeData.Accent)
-    end)
-    box.FocusLost:Connect(function(enter)
-        window:_tween(edge, "Color", window.ThemeData.Stroke)
-        if enter or not options.EnterOnly then
-            invokeCallback(options.Callback, box.Text)
-        end
-    end)
-    return box
-end
-
--- Slider
--- ------------------------------------------------------------------------
-
-function Tab:CreateSlider(options)
-    options = options or {}
-    local window, page, row = self.Window, self.Page, self:_row(78)
-    local minimum, maximum, step = tonumber(options.Min) or 0, tonumber(options.Max) or 100, tonumber(options.Step) or 1
-    if maximum < minimum then
-        minimum, maximum = maximum, minimum
-    end
-    if step <= 0 then
-        step = 1
-    end
-    window:_label(row, options.Name or "Slider", fromOffset(15, 0), udim2(0.7, -15, 0, 38))
-    local valueLabel = window:_label(row, "", fromScale(0.7, 0), udim2(0.3, -15, 0, 38), "Light")
-    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-    local hit = create("TextButton", row, {
-        Name = "SliderTrack",
-        Position = fromOffset(18, 34),
-        Size = udim2(1, -36, 0, 40)
-    })
-    local track = rounded(create("Frame", hit, {
-        Size = udim2(1, 0, 0, 6),
-        Position = fromOffset(0, 17),
-        BackgroundColor3 = hex("565366"),
-        BackgroundTransparency = 0
-    }))
-    local fill = rounded(create("Frame", track, {
-        Size = fromScale(0, 1),
-        BackgroundTransparency = 0
-    }))
-    window:_bindColor(fill, "BackgroundColor3", "Accent")
-    local knob = rounded(create("Frame", fill, {
-        AnchorPoint = center,
-        Position = fromScale(1, 0.5),
-        Size = fromOffset(16, 16),
-        BackgroundColor3 = white,
-        BackgroundTransparency = 0
-    }), 20)
-    local control, current = {}, nil
-
-    function control:Get()
-        return current
-    end
-
-    function control:Set(v, silent, instant)
-        v = math.clamp(tonumber(v) or minimum, minimum, maximum)
-        if v ~= maximum then
-            v = math.clamp(math.round((minimum + math.round((v - minimum) / step) * step) * 1e6) / 1e6, minimum, maximum)
-        end
-        if v == current then
-            return
-        end
-        current = v
-        valueLabel.Text = tostring(v) .. (options.Suffix or "")
-        window:_tween(fill, "Size", fromScale(maximum > minimum and (v - minimum) / (maximum - minimum) or 0, 1), instant and 0 or 0.2)
-        if not silent then
-            invokeCallback(options.Callback, v)
+    local function releaseCharacter(player)
+        local record = tracked[player]
+        if not record then return end
+        tracked[player] = nil
+        record.added:Disconnect()
+        record.removing:Disconnect()
+        for part in pairs(record.parts) do
+            record.restore(part)
         end
     end
 
-    local function update(input)
-        local x = (input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X)
-        control:Set(minimum + (maximum - minimum) * math.clamp(x, 0, 1), options.CallbackOnRelease, true)
-    end
-    hit.InputBegan:Connect(function(input)
-        if not isPointer(input) or window.drag then
-            return
+    local function trackCharacter(player, character)
+        releaseCharacter(player)
+        if not character then return end
+
+        local parts = {}
+        local function suppress(part)
+            if not part:IsA("BasePart") then return end
+            if parts[part] == nil then parts[part] = part.CanCollide end
+            if part.CanCollide then part.CanCollide = false end
         end
-        local previous = page.ScrollingEnabled
-        page.ScrollingEnabled = false
-        window.drag = {
-            input = input,
-            owner = hit,
-            move = update,
-            finish = function()
-                page.ScrollingEnabled = previous
-                window:_tween(knob, "Size", fromOffset(16, 16))
-                if options.CallbackOnRelease then
-                    invokeCallback(options.Callback, current)
+        local function restore(part)
+            local original = parts[part]
+            if original == nil then return end
+            parts[part] = nil
+            if original and not part.CanCollide then part.CanCollide = true end
+        end
+        tracked[player] = {
+            character = character,
+            parts = parts,
+            restore = restore,
+            added = character.DescendantAdded:Connect(suppress),
+            removing = character.DescendantRemoving:Connect(restore),
+        }
+        for _, part in ipairs(character:GetDescendants()) do suppress(part) end
+    end
+
+    local otherPlayers = {}
+    local function addPlayer(player)
+        if player == localPlayer then return end
+        otherPlayers[player] = true
+        trackCharacter(player, player.Character)
+    end
+    local function removePlayer(player)
+        otherPlayers[player] = nil
+        releaseCharacter(player)
+    end
+
+    local function beforePhysics()
+        for player in pairs(otherPlayers) do
+            local record = tracked[player]
+            local character = player.Character
+            if (record and record.character) ~= character then
+                trackCharacter(player, character)
+            elseif record then
+                for part in pairs(record.parts) do
+                    if part.CanCollide then part.CanCollide = false end
                 end
             end
-        }
-        window:_tween(knob, "Size", fromOffset(20, 20), 0.12)
-        update(input)
-    end)
-
-    function control:Destroy()
-        if window.drag and window.drag.owner == hit then
-            window:_finishDrag()
         end
-        row:Destroy()
     end
-    control:Set(options.Default or minimum, true, true)
-    return control
-end
 
--- Dropdown
--- ------------------------------------------------------------------------
-
-function Tab:CreateDropdown(options)
-    options = options or {}
-    local window, row = self.Window, self:_row(54)
-    row.ClipsDescendants = true
-    local head = create("TextButton", row, {
-        Size = udim2(1, 0, 0, 54)
-    })
-    window:_label(head, options.Name or "Dropdown", fromOffset(15, 0), udim2(0.48, -16, 1, 0))
-    local badge = window:_label(head, "", fromScale(0.48, 0), udim2(0.52, -42, 1, 0), "Light")
-    badge.TextXAlignment = Enum.TextXAlignment.Right
-    local arrow = icon(head, "Expand", 15, white)
-    arrow.Position = udim2(1, -22, 0.5, 0)
-    local panel = scroll(window, row)
-    panel.Position = fromOffset(8, 54)
-    panel.Visible = false
-    list(panel, 4)
-    local opened, selected, items = false, options.Default, {}
-    local buttons, control = {}, {}
-
-    function control:SetOpen(v)
-        opened = v == true and #items > 0
-        local h = math.min(#items, math.max(1, tonumber(options.MaxVisible) or 5)) * 42
-        panel.Size = udim2(1, -16, 0, h)
-        if opened then
-            panel.Visible = true
+    local function antiFling(enabled)
+        if enabled and not physicsConnection then
+            joined = Players.PlayerAdded:Connect(addPlayer)
+            left = Players.PlayerRemoving:Connect(removePlayer)
+            for _, player in ipairs(Players:GetPlayers()) do addPlayer(player) end
+            physicsConnection = game:GetService("RunService").PreSimulation:Connect(beforePhysics)
+        elseif not enabled and physicsConnection then
+            physicsConnection:Disconnect()
+            joined:Disconnect()
+            left:Disconnect()
+            physicsConnection, joined, left = nil, nil, nil
+            for player in pairs(otherPlayers) do removePlayer(player) end
         end
-        window:_setChevron(arrow, opened)
-        window:_tween(row, "Size", udim2(1, -5, 0, opened and 62 + h or 54), 0.27, function()
-            panel.Visible = opened
-        end)
     end
 
-    function control:Get()
-        return selected
-    end
+    local colors = {
+        innocents = Color3.fromRGB(0, 255, 0),
+        murderer = Color3.fromRGB(255, 0, 0),
+        sheriff = Color3.fromRGB(0, 0, 255),
+        bodies = Color3.fromRGB(150, 150, 150),
+        gun = Color3.fromRGB(255, 206, 86),
+    }
+    local groupByRole = {
+        Innocent = "innocents",
+        Murderer = "murderer",
+        Sheriff = "sheriff",
+        Dead = "bodies",
+    }
 
-    function control:Set(value, silent)
-        if value == nil or not table.find(items, value) then
+    -- Resolve roles on the main tick. Only project existing lines per frame.
+    local lines = {}
+    local overlay, renderConnection
+
+    local function drawTracers()
+        local camera = workspace.CurrentCamera
+        if not camera then
+            overlay.Enabled = false
             return
         end
-        local old = selected
-        selected = value
-        badge.Text = tostring(value)
-        if buttons[old] then
-            window:_tween(buttons[old], "BackgroundTransparency", 1, 0.14)
-        end
-        window:_tween(buttons[value], "BackgroundTransparency", 0.7, 0.14)
-        if old ~= value and not silent then
-            invokeCallback(options.Callback, value)
+        if not overlay.Enabled then overlay.Enabled = true end
+        local size = camera.ViewportSize
+        local x, y = size.X * 0.5, size.Y
+        for part, line in pairs(lines) do
+            if not part:IsDescendantOf(workspace) then
+                line.Visible = false
+                continue
+            end
+            local point, visible = camera:WorldToViewportPoint(part.Position)
+            line.Visible = visible and point.Z > 0
+            if not line.Visible then continue end
+            local dx, dy = point.X - x, point.Y - y
+            line.Position = UDim2.fromOffset(x + dx * 0.5, y + dy * 0.5)
+            line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 2)
+            line.Rotation = math.deg(math.atan2(dy, dx))
         end
     end
 
-    function control:Refresh(values)
-        for _, button in pairs(buttons) do
-            button:Destroy()
+    local function clearTracers()
+        if renderConnection then
+            renderConnection:Disconnect()
+            renderConnection = nil
         end
-        buttons, items = {}, {}
-        for _, value in ipairs(values or {}) do
-            if not buttons[value] then
-                table.insert(items, value)
-                local button = rounded(create("TextButton", panel, {
-                    Text = tostring(value),
-                    TextXAlignment = Enum.TextXAlignment.Left,
-                    LayoutOrder = #items,
-                    Size = udim2(1, -4, 0, 38)
-                }))
-                buttons[value] = button
-                pad(button, 12, 0)
-                window:_bindColor(button, "BackgroundColor3", "Accent")
-                window:_bindColor(button, "TextColor3", "Text")
-                button.Activated:Connect(function()
-                    control:SetOpen(false)
-                    control:Set(value)
+        if overlay then
+            overlay:Destroy()
+            overlay = nil
+        end
+        table.clear(lines)
+    end
+
+    local function syncTracers(targets)
+        if not targets or not next(targets) then
+            if overlay then clearTracers() end
+            return
+        end
+        if not overlay then
+            overlay = Instance.new("ScreenGui")
+            overlay.Name = "AreumTracers"
+            overlay.ResetOnSpawn = false
+            overlay.ScreenInsets = Enum.ScreenInsets.None
+            overlay.DisplayOrder = Window.ScreenGui.DisplayOrder - 1
+            overlay.Parent = Window.ScreenGui.Parent
+            renderConnection = game:GetService("RunService").PreRender:Connect(drawTracers)
+        end
+        for part, line in pairs(lines) do
+            if not targets[part] then
+                line:Destroy()
+                lines[part] = nil
+            end
+        end
+        for part, color in pairs(targets) do
+            local line = lines[part]
+            if not line then
+                line = Instance.new("Frame")
+                line.Name = "Tracer"
+                line.AnchorPoint = Vector2.new(0.5, 0.5)
+                line.BorderSizePixel = 0
+                line.BackgroundTransparency = 0.12
+                line.Visible = false
+                line.Parent = overlay
+                lines[part] = line
+            end
+            if line.BackgroundColor3 ~= color then line.BackgroundColor3 = color end
+        end
+    end
+
+    local highlights = {}
+    local function visuals(values, roster)
+        local wanted = {}
+        local targets = values.tracers and {} or nil
+        if roster then
+            for _, player in ipairs(roster) do
+                local model = player.Character
+                if player == localPlayer or not model or not model:IsDescendantOf(workspace) then continue end
+                local group = groupByRole[DetermineRole(player, model)]
+                if targets and group then
+                    local part = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                        or model:FindFirstChild("Head")
+                    if part and part:IsA("BasePart") then targets[part] = colors[group] end
+                end
+                if group and (values.esp_everyone or values["esp_" .. group]) then
+                    wanted[model] = colors[group]
+                end
+            end
+        end
+        syncTracers(targets)
+        local function tagged(tag, color)
+            for _, object in ipairs(collection:GetTagged(tag)) do
+                if object:IsDescendantOf(workspace) and (object:IsA("Model") or object:IsA("BasePart")) then
+                    wanted[object] = wanted[object] or color
+                end
+            end
+        end
+        if values.esp_bodies or values.esp_everyone then tagged("Body", colors.bodies) end
+        if values.esp_gun then tagged("DroppedGun", colors.gun) end
+
+        for target, mark in pairs(highlights) do
+            if not wanted[target] then
+                mark:Destroy()
+                highlights[target] = nil
+            end
+        end
+        local outline = (values.esp_outline_transparency or 0) / 100
+        local fill = (values.esp_fill_transparency or 50) / 100
+        for target, color in pairs(wanted) do
+            local mark = highlights[target]
+            if not mark then
+                mark = Instance.new("Highlight")
+                mark.Adornee = target
+                mark.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                highlights[target] = mark
+            end
+            if mark.FillColor ~= color then mark.FillColor, mark.OutlineColor = color, color end
+            if math.abs(mark.FillTransparency - fill) > 0.0001 then mark.FillTransparency = fill end
+            if math.abs(mark.OutlineTransparency - outline) > 0.0001 then mark.OutlineTransparency = outline end
+            if not mark.Parent then mark.Parent = folder end
+        end
+    end
+
+    local function update(values)
+        local character = localPlayer.Character
+        local needsVisuals = values.tracers or values.esp_bodies or values.esp_everyone or values.esp_innocents
+            or values.esp_murderer or values.esp_sheriff
+        local roster = needsVisuals and Players:GetPlayers() or nil
+        movement(character, values)
+        antiVoid(character, values.anti_void)
+        antiFling(values.anti_fling)
+        visuals(values, needsVisuals and roster or nil)
+    end
+
+    local function cleanup()
+        antiFling(false)
+        folder:Destroy()
+        clearTracers()
+        table.clear(highlights)
+        resetMovement()
+    end
+    return update, cleanup
+end
+
+local updateEffects, clearEffects
+
+-- AFK dashboard. Stats are supplied by the session, never written into profiles.
+runtime.Stats = {CoinsGained = 0, XPGained = 0, RoundsWon = 0}
+local afkView
+
+local function createAfkView()
+    local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
+    local white, soft = rgb(248, 247, 255), rgb(191, 186, 218)
+    local mint, lilac = rgb(125, 240, 197), rgb(193, 169, 255)
+    local ink, tile = rgb(24, 22, 43), rgb(49, 45, 76)
+    local gui = make("ScreenGui", Window.ScreenGui.Parent, {
+        Name = "AreumAFK", ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
+        DisplayOrder = Window.ScreenGui.DisplayOrder + 10, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    local bg = make("Frame", gui, {
+        Size = scale(1, 1), BackgroundColor3 = white, BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = true, ClipsDescendants = true,
+    })
+    local gradient = make("UIGradient", bg, {
+        Rotation = 30,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, rgb(55, 39, 93)),
+            ColorSequenceKeypoint.new(0.52, rgb(15, 15, 32)),
+            ColorSequenceKeypoint.new(1, rgb(21, 54, 65)),
+        }),
+    })
+    local function round(obj, radius)
+        make("UICorner", obj, {CornerRadius = UDim.new(0, radius)})
+        return obj
+    end
+    local function frame(parent, x, y, w, h, color)
+        return make("Frame", parent, {
+            Position = offset(x, y), Size = offset(w, h), BorderSizePixel = 0,
+            BackgroundColor3 = color or ink, BackgroundTransparency = color and 0 or 1,
+        })
+    end
+    local function text(parent, caption, x, y, w, h, size, color, font)
+        return make("TextLabel", parent, {
+            Text = caption, Position = offset(x, y), Size = offset(w, h),
+            TextSize = size, Font = font or Enum.Font.GothamMedium,
+            TextColor3 = color, BackgroundTransparency = 1, TextTruncate = Enum.TextTruncate.AtEnd,
+        })
+    end
+    local leaving = false
+    local function button(parent, caption, x, y, w, h, color, bgColor, callback)
+        local b = round(make("TextButton", parent, {
+            Position = offset(x, y), Size = offset(w, h), BackgroundColor3 = bgColor,
+            Text = caption, TextSize = 16, Font = Enum.Font.GothamBold, TextColor3 = color,
+            BorderSizePixel = 0,
+        }), 13)
+        b.Activated:Connect(function()
+            if stopped or leaving then return end
+            playClick()
+            callback()
+        end)
+        return b
+    end
+
+    -- The backdrop and ticker move independently of the 0.1-second settings loop.
+    local loops = {}
+    local function drift(object, seconds, reverse, target)
+        if Window.Animations == false then return end
+        local style = reverse and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear
+        local tween = TweenService:Create(object,
+            TweenInfo.new(seconds, style, Enum.EasingDirection.InOut, -1, reverse), target)
+        table.insert(loops, tween)
+        tween:Play()
+    end
+    drift(gradient, 14, true, {Rotation = 72, Offset = Vector2.new(0.12, -0.08)})
+    local dust = make("Frame", bg, {BackgroundTransparency = 1, Size = scale(1, 1.1)})
+    local rng = Random.new(1428)
+    for i = 1, 44 do
+        local d = rng:NextInteger(2, 5)
+        local dot = round(frame(dust, 0, 0, d, d, i % 3 == 0 and mint or lilac), 5)
+        dot.Position = scale(rng:NextNumber(), rng:NextNumber())
+        dot.BackgroundTransparency = rng:NextNumber(0.55, 0.89)
+    end
+    drift(dust, 13, true, {Position = scale(0, -0.09)})
+
+    local body = make("CanvasGroup", bg, {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.55),
+        BackgroundTransparency = 1, GroupTransparency = 1,
+    })
+    local fit = make("UIScale", body, {Scale = 1})
+    local intro = frame(body, 0, 0, 520, 132)
+    text(intro, "A R E U M    /    " .. activePlan:upper(), 0, 0, 520, 22, 13, soft)
+    local title = text(intro, "", 0, 23, 520, 64, 46, white, Enum.Font.GothamBlack)
+    local strip = frame(intro, 0, 95, 520, 35, rgb(60, 49, 94))
+    strip.ClipsDescendants = true
+    local track = frame(strip, -150, 0, 750, 35)
+    for i = 0, 4 do
+        text(track, "AFK MODE", i * 150, 0, 128, 35, 15, lilac, Enum.Font.GothamBold)
+        round(frame(track, i * 150 + 135, 14, 7, 7, mint), 4)
+    end
+    drift(track, 3.2, false, {Position = offset(0, 0)})
+
+    local stats = frame(body, 0, 148, 520, 92)
+    local counters = {}
+    for i, spec in ipairs({{"CoinsGained", "Coins Gained"}, {"XPGained", "XP Gained"}, {"RoundsWon", "Rounds Won"}}) do
+        local card = round(frame(stats, (i - 1) * 176, 0, 168, 92, ink), 16)
+        text(card, spec[2], 0, 12, 168, 22, 15, soft)
+        counters[spec[1]] = text(card, "0", 5, 35, 158, 44, 28, white, Enum.Font.GothamBold)
+    end
+
+    local controls = round(frame(body, 0, 258, 520, 244, ink), 20)
+    local toggle = button(controls, "", 16, 16, 488, 54, ink, mint, function()
+        runtime.Set("autofarm_process", not parameters.autofarm_process)
+    end)
+    local hint = text(controls, "Autofarm strategy", 12, 76, 496, 34, 15, soft)
+    local choices = {}
+    for row, id in ipairs({"autofarm_mode", "autofarm_mode_premium"}) do
+        local entry = entries[id]
+        local y = 114 + (row - 1) * 60
+        text(controls, row == 1 and "FREE" or "PREMIUM", 8, y, 84, 50, 13, lilac, Enum.Font.GothamBold)
+        for column, option in ipairs(entry.options.Items) do
+            local choice = button(controls, option, 94 + (column - 1) * 208, y, 202, 50, white, tile, function()
+                if entry.locked then
+                    hint.Text, hint.TextColor3 = "Premium required for this strategy.", rgb(255, 160, 177)
+                    return
+                end
+                hint.Text, hint.TextColor3 = "Autofarm strategy", soft
+                runtime.Set(id, option)
+            end)
+            if entry.locked then choice.TextColor3 = rgb(164, 157, 189) end
+            choices[option] = choice
+        end
+    end
+    local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, ink, lilac, function()
+        runtime.Set("afk_mode", false)
+    end)
+    leave.TextSize = 21
+
+    local function layout()
+        local size = bg.AbsoluteSize
+        local wide = size.X > size.Y * 1.82
+        local w, h = wide and 1064 or 520, wide and 326 or 584
+        body.Size = offset(w, h)
+        fit.Scale = math.clamp(math.min((size.X - 32) / w, (size.Y - 32) / h), 0.1, 1.35)
+        intro.Position = offset(0, wide and 38 or 0)
+        stats.Position = offset(0, wide and 189 or 148)
+        controls.Position = wide and offset(544, 0) or offset(0, 258)
+        leave.Position = wide and offset(544, 262) or offset(0, 520)
+    end
+    bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+    layout()
+
+    local lastOn, lastStrategy
+    local function refresh()
+        local on = parameters.autofarm_process == true
+        if lastOn ~= on then
+            lastOn = on
+            title.Text = on and "AUTO FARM IS ON" or "AUTO FARM IS OFF"
+            title.TextColor3 = on and mint or white
+            toggle.Text = on and "Stop Auto Farm" or "Enable Auto Farm"
+            toggle.BackgroundColor3 = on and rgb(255, 167, 182) or mint
+        end
+        if lastStrategy ~= parameters.autofarm_strategy then
+            lastStrategy = parameters.autofarm_strategy
+            for option, b in pairs(choices) do
+                b.BackgroundColor3 = option == lastStrategy and rgb(102, 75, 181) or tile
+            end
+        end
+        for key, label in pairs(counters) do
+            local value = tostring(runtime.Stats[key] or 0)
+            if label.Text ~= value then label.Text = value end
+        end
+    end
+
+    local view = {}
+    local revision = 0
+    local function transition(open)
+        revision += 1
+        local token = revision
+        leaving = not open
+        local duration = Window.Animations == false and 0 or (open and 0.42 or 0.32)
+        if leaving then Window.ScreenGui.Enabled = true end
+        local function finish()
+            if stopped or token ~= revision then return end
+            if open then
+                Window.ScreenGui.Enabled = false
+            else
+                view.destroy()
+                afkView = nil
+            end
+        end
+        if duration == 0 then
+            bg.BackgroundTransparency = open and 0 or 1
+            body.GroupTransparency = bg.BackgroundTransparency
+            body.Position = scale(0.5, 0.5)
+            finish()
+            return
+        end
+        animate(bg, duration, {BackgroundTransparency = open and 0 or 1})
+        local motion = animate(body, duration, {
+            Position = scale(0.5, open and 0.5 or 0.55), GroupTransparency = open and 0 or 1,
+        })
+        motion.Completed:Once(function(state)
+            if state == Enum.PlaybackState.Completed then finish() end
+        end)
+    end
+    function view.destroy()
+        revision += 1
+        for _, tween in ipairs(loops) do tween:Cancel() end
+        gui:Destroy()
+    end
+    function view.update(enabled)
+        if enabled then refresh() end
+        if (enabled and leaving) or (not enabled and not leaving) then transition(enabled) end
+    end
+    refresh()
+    transition(true)
+    return view
+end
+
+local function stopSession()
+    if stopped then return end
+    stopped = true
+    runtime.Running = false
+    if afkView then
+        afkView.destroy()
+        afkView = nil
+    end
+    runtime.Stats = nil
+    if clearEffects then
+        clearEffects()
+        updateEffects, clearEffects = nil, nil
+    end
+    runtime.LocalRole = nil
+    roleBox = nil
+    setFullbright(false)
+    restoreSky()
+    if loopThread and loopThread ~= coroutine.running() and coroutine.status(loopThread) == "suspended" then
+        task.cancel(loopThread)
+    end
+    loopThread = nil
+    if cancelAutoSave then cancelAutoSave() end
+    cancelAutoSave = nil
+
+    -- An older session must never erase the globals of its replacement.
+    if _G.AreumMM2 == runtime then _G.AreumMM2 = nil end
+    table.clear(parameters)
+    table.clear(actions)
+    table.clear(playerIds)
+    table.clear(playerLabels)
+    table.clear(entries)
+    table.clear(settings)
+    runtime.SelectedUserId = nil
+    runtime.Plan = nil
+    runtime.Tick = 0
+    runtime.Unload = nil
+    runtime.Set = nil
+    initializeProfiles, flushBeforeExit = nil, nil
+end
+
+local function attachSession(window)
+    runtime.Plan = activePlan
+    _G.AreumMM2 = runtime
+
+    -- The library routes both explicit unload and ScreenGui destruction here.
+    local destroy = window.Destroy
+    function window:Destroy(fromGui)
+        stopSession()
+        destroy(self, fromGui)
+    end
+
+    window.Unload = window.Destroy
+    runtime.Unload = function()
+        if stopped then return end
+        if flushBeforeExit and not flushBeforeExit() then return end
+        window:Destroy()
+    end
+end
+
+-- Main loop ----------------------------------------------------------------
+
+local function refreshRole()
+    local player = Players.LocalPlayer
+    local role = DetermineRole(player, player.Character)
+    if runtime.LocalRole == role then return end
+    runtime.LocalRole = role
+    if roleBox then roleBox.Text = role end
+end
+
+-- Selection diagnostics only. These buttons print usernames to the console.
+local function selectionNotice(title, description)
+    Window:Notify({
+        Title = title,
+        Description = description,
+        Icon = "Info",
+        Duration = 3,
+    })
+end
+
+local function killPlayer(player: Player, character: Model, user: Player, user_character: Model)
+    task.spawn(function()
+        if player:GetAttribute("Alive") == true and player.Character then
+            
+            local knife = user.Backpack:FindFirstChild("Knife") or user.Character:FindFirstChild("Knife")
+
+            if user_character then 
+
+                task.spawn(function()
+                    for v = 1, 4 do
+                        user_character.Knife:Activate()
+                        task.wait(2)
+                    end
+                end)
+
+                task.spawn(function()
+                    for i = 1, 30 do
+                        character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, 0, -2)
+                        user_character.Humanoid:EquipTool(knife)
+                        task.wait(0.1)
+                    end
+                end)
+            end
+            
+        else
+            selectionNotice("Player is already Dead", "Please select a player currently alive.")
+        end
+    end)
+end
+
+local function doAction(values, clicks)
+    if runtime.LocalRole ~= "Murderer" then
+        selectionNotice("Murderer required", "You must be the Murderer to use this function.")
+        return
+    end
+
+    local user = game:GetService("Players").LocalPlayer
+
+    if clicks.kill_player then
+        local id = runtime.SelectedUserId
+        local player = id and Players:GetPlayerByUserId(id)
+        local character = player.Character
+        local user_character = user.Character or user.CharacterAdded:Wait()
+        if player and player ~= Players.LocalPlayer then
+            killPlayer(player, character, user, user_character)
+        else
+            selectionNotice("Selection required", "Please select a player currently in the server.")
+        end
+    end
+
+    if clicks.kill_role then
+        local role = values.kill_role
+        if role ~= "Sheriff" and role ~= "Innocents" then
+            selectionNotice("Selection required", "Please select a role first.")
+            return
+        end
+
+        local label = role == "Innocents" and "Innocent" or role
+        local alive_players = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= Players.LocalPlayer and DetermineRole(player, player.Character) == label then
+                table.insert(alive_players, player)
+            end
+        end
+        if #alive_players == 0 then
+            selectionNotice("No matches", "No players currently match the selected role.")
+        else
+            for _, player in pairs(alive_players) do
+                task.spawn(function()
+                    local character = player.Character
+                    local user_character = user.Character or user.CharacterAdded:Wait()
+                    if player and player ~= Players.LocalPlayer then
+                        killPlayer(player, character, user, user_character)
+                    else
+                        selectionNotice("Selection required", "Please select a player currently in the server.")
+                    end
                 end)
             end
         end
-        if not buttons[selected] then
-            selected = items[1]
-        end
-        badge.Text = tostring(selected or "Select")
-        if buttons[selected] then
-            buttons[selected].BackgroundTransparency = 0.7
-        end
-        panel.CanvasPosition = Vector2.zero
-        self:SetOpen(false)
     end
 
-    function control:Destroy()
-        row:Destroy()
+    if clicks.kill_everyone then
+        local alive_players = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= Players.LocalPlayer and player:GetAttribute("Alive") == true then
+                table.insert(alive_players, player)
+            end
+        end
+
+        if #alive_players == 0 then
+            selectionNotice("No alive players found", "No players currently are alive.")
+        else
+            for _, player in pairs(alive_players) do
+                task.spawn(function()
+                    local character = player.Character
+                    local user_character = user.Character or user.CharacterAdded:Wait()
+                    if player and player ~= Players.LocalPlayer then
+                        killPlayer(player, character, user, user_character)
+                    else
+                        selectionNotice("Selection required", "Please select a player currently in the server.")
+                    end
+                end)
+            end
+        end
+
     end
-    head.Activated:Connect(function()
-        control:SetOpen(not opened)
+
+end
+
+local function mainLoop(values, clicks, elapsed)
+    refreshRole()
+    if clicks.kill_player or clicks.kill_role or clicks.kill_everyone then doAction(values, clicks) end
+    if values.afk_mode and not afkView then afkView = createAfkView() end
+    if afkView then afkView.update(values.afk_mode == true) end
+    updateEffects(values)
+end
+
+local function startMainLoop()
+    if stopped or loopThread then return end
+    updateEffects, clearEffects = createLocalEffects()
+    runtime.Running = true
+    loopThread = task.spawn(function()
+        while runtime.Running do
+            local elapsed = task.wait(TICK_SECONDS)
+            if stopped or Window.Destroyed then break end
+            if not Window.ScreenGui.Parent or _G.AreumMM2 ~= runtime then
+                Window:Destroy()
+                break
+            end
+            runtime.Tick += 1
+            mainLoop(parameters, actions, elapsed)
+            for id in pairs(actions) do actions[id] = false end
+        end
     end)
-    control:Refresh(options.Items)
+end
+
+-- Stable IDs keep a renamed control locked even if its star is removed.
+-- New starred controls also default to Premium.
+local premiumIds = {
+    autofarm_mode_premium = true,
+    fling_murder_on_finish = true,
+    shoot_murder_on_finish = true,
+    kill_all_on_finish = true,
+    auto_collect_gun = true,
+    gun_trap = true,
+    gun_trap_range = true,
+    anti_kick = true,
+    safe_noclip = true,
+}
+
+local function premiumLocked(id, title)
+    return activePlan ~= "Premium"
+        and (premiumIds[id] == true or title:find("⭐", 1, true) ~= nil)
+end
+
+local function notifyPremium(title)
+    if stopped or Window.Destroyed then return end
+    local feature = title:gsub("⭐", ""):match("^%s*(.-)%s*$")
+    Window:Notify({
+        Title = "Premium required",
+        Description = feature .. " is locked on the Free plan.",
+        Icon = "Star",
+        Duration = 4,
+    })
+end
+
+-- A click on any of these buttons starts the same session-wide cooldown.
+local sharedCooldownButtons = {
+    kill_player = true,
+    kill_role = true,
+    kill_everyone = true,
+}
+local sharedCooldownSeconds = 3.5
+local nextButtonTime = 0
+
+local function actionButton(tab, id, title)
+    actions[id] = false
+    tab:CreateButton({
+        Name = title,
+        Callback = function()
+            if stopped then return end
+            if premiumLocked(id, title) then
+                notifyPremium(title)
+                return
+            end
+            if sharedCooldownButtons[id] then
+                local now = os.clock()
+                if now < nextButtonTime then return end
+                nextButtonTime = now + sharedCooldownSeconds
+            end
+            actions[id] = true
+        end,
+    })
+end
+
+local function createWindow(AreumUI)
+    Window = AreumUI:CreateWindow({
+        Parent = playerGui,
+        OnUnloadRequest = requestWindowExit,
+        Name = "AreumHub_MM2",
+        ToggleKey = Enum.KeyCode.LeftControl,
+        Title = "Areum Hub",
+        Theme = "Violet",
+        Size = Vector2.new(720, 470),
+
+        Animations = true,
+        Draggable = true,
+        StartOpen = false,
+        ReplaceExisting = true,
+        CustomBackground = "",
+        BackgroundTransparency = 0.65,
+        SnowEnabled = true,
+        SnowCount = 24,
+        DisplayOrder = 9999999,
+        MobileButton = {
+            Enabled = true,
+            MobileOnly = true,
+            Draggable = true,
+            Text = "A",
+            Icon = "",
+            Size = 50,
+            Radius = 13,
+            Position = UDim2.new(0, 15, 0.5, 0)
+        }
+    })
+
+    attachSession(Window)
+    Window.ScreenGui.Enabled = false
+    Window.Plan = activePlan
+
+    -- Keep plan status visible when changing the title, switching tabs or collapsing.
+    local title = Window.TitleLabel
+    title.Position = UDim2.fromOffset(29, 6)
+    title.Size = UDim2.new(1, -32, 0, 28)
+    local planLabel = Instance.new("TextLabel")
+    planLabel.Name = "PlanStatus"
+    planLabel.Position = UDim2.fromOffset(29, 33)
+    planLabel.Size = UDim2.new(1, -32, 0, 18)
+    planLabel.BackgroundTransparency = 1
+    planLabel.Font = Enum.Font.GothamMedium
+    planLabel.TextSize = 12
+    planLabel.TextXAlignment = Enum.TextXAlignment.Left
+    planLabel.Text = activePlan .. " plan"
+    planLabel.Parent = title.Parent
+    Window:_bindColor(planLabel, "TextColor3", "TextMuted")
+end
+
+local function libraryInfo(AreumUI)
+    return "Version: " .. AreumUI.Version
+        .. "\nDeveloper: Areum"
+        .. "\nPlan: " .. activePlan
+        .. "\nTheme: " .. Window:GetTheme()
+        .. "\nStatus: Loaded"
+end
+
+-- Button factories and tab contents
+-- ------------------------------------------------------------------------
+
+-- Button factories handle appearance. Each tab owns its callbacks.
+local function addButton(tab, title, callback)
+    return tab:CreateButton({
+        Name = title,
+        Callback = callback,
+    })
+end
+
+local function addPrimaryButton(tab, title, callback, color)
+    return tab:CreateSystemButton({
+        Name = title,
+        Callback = callback,
+        Color = color,
+    })
+end
+
+local function confirmStorage(title, description, onConfirm, action)
+    if Window.Destroyed or Window.ConfirmingUnload then return end
+    Window.ConfirmingUnload = true
+    confirmExit(Window.ScreenGui, function()
+        Window.ConfirmingUnload = false
+        onConfirm()
+    end, function()
+        Window.ConfirmingUnload = false
+    end, Window.Animations, {
+        title = title,
+        description = description,
+        action = action or "Delete",
+    })
+end
+
+-- Control registration ------------------------------------------------------
+-- IDs are shared between the globals, JSON files and control callbacks.
+local function syncEntry(entry)
+    if stopped or entry.locked then return end
+    local value
+    if entry.kind == "TextBox" then
+        value = entry.control.Text
+    else
+        value = entry.control:Get()
+    end
+    if entry.id == "autofarm_mode" or entry.id == "autofarm_mode_premium" then
+        if not parameters.autofarm_strategy or (parameters[entry.id] and parameters[entry.id] ~= value) then
+            parameters.autofarm_strategy = value
+        end
+    end
+    parameters[entry.id] = value
+    if entry.id == "selected_player" then
+        runtime.SelectedUserId = playerIds[value]
+    end
+end
+
+local function setting(tab, id, kind, options)
+    assert(not entries[id], "Duplicate setting ID: " .. id)
+    local restricted = premiumLocked(id, options.Name)
+    local disabled = options.Name:find("[DISABLED]", 1, true) ~= nil
+    local entry = {
+        id = id,
+        kind = kind,
+        options = options,
+        locked = restricted or disabled,
+    }
+    entries[id] = entry
+    table.insert(settings, entry)
+
+    if entry.locked then
+        -- Locked rows cannot toggle, even while restoring a Premium profile.
+        local inactive = false
+        if kind == "Dropdown" then inactive = "None" end
+        parameters[id] = inactive
+        entry.savedValue = options.Default
+        tab:CreateButton({
+            Name = restricted and ("[Premium] " .. options.Name) or options.Name,
+            Callback = function()
+                if stopped then return end
+                if restricted then
+                    notifyPremium(options.Name)
+                else
+                    Window:Notify({Title = "Unavailable", Description = "This control is disabled.", Icon = "Info"})
+                end
+            end,
+        })
+        return nil
+    end
+
+    local apply = options.Callback
+    options.Callback = function(value)
+        if stopped then return end
+        if apply then apply(value) end
+        syncEntry(entry)
+    end
+    local control = tab["Create" .. kind](tab, options)
+    entry.control = control
+    syncEntry(entry)
+    if kind == "TextBox" then
+        Window:_connect(control:GetPropertyChangedSignal("Text"), function()
+            syncEntry(entry)
+        end)
+    end
     return control
 end
 
--- Cleanup
+-- Use Set for programmatic changes so the UI and saved values stay in sync.
+function runtime.Set(id, value)
+    local entry = entries[id]
+    if stopped or not entry then return false end
+    if entry.locked then
+        if premiumLocked(id, entry.options.Name) then notifyPremium(entry.options.Name) end
+        return false
+    end
+
+    local kind = entry.kind
+    if kind == "TextBox" then
+        if type(value) ~= "string" then return false end
+        entry.control.Text = value
+        entry.options.Callback(value)
+    else
+        if kind == "Dropdown" and not table.find(entry.options.Items, value) then return false end
+        if kind == "Toggle" and type(value) ~= "boolean" then return false end
+        if kind == "Slider" and (type(value) ~= "number" or value ~= value) then return false end
+        entry.control:Set(value)
+        if id == "autofarm_mode" or id == "autofarm_mode_premium" then
+            parameters.autofarm_strategy = entry.control:Get()
+        end
+    end
+    syncEntry(entry)
+    return true
+end
+
+-- Use full-size dimensions so the opening animation does not distort positions.
+local function geometry(widget)
+    local area = Window.Root.AbsoluteSize
+    local size = widget == Window.MainFrame and Window.ExpandedSize or widget.Size
+    local width, height = size.X.Offset, size.Y.Offset
+    local anchor = widget.AnchorPoint
+    return area, math.max(0, area.X - width), math.max(0, area.Y - height),
+        width * anchor.X, height * anchor.Y
+end
+
+local function positionOf(widget)
+    if not widget then return nil end
+    local area, dx, dy, ax, ay = geometry(widget)
+    local position = widget.Position
+    local left = position.X.Scale * area.X + position.X.Offset - ax
+    local top = position.Y.Scale * area.Y + position.Y.Offset - ay
+    if widget == Window.MainFrame and Window.Collapsed then
+        top = position.Y.Scale * area.Y + position.Y.Offset - 30
+    end
+    return {
+        x = math.clamp(left / math.max(1, dx), 0, 1),
+        y = math.clamp(top / math.max(1, dy), 0, 1)
+    }
+end
+
+local function restorePosition(widget, point)
+    if not widget or not point then return end
+    local _, dx, dy, ax, ay = geometry(widget)
+    widget.Position = UDim2.fromOffset(point.x * dx + ax, point.y * dy + ay)
+end
+
+local function captureConfig()
+    local values = {}
+    for _, entry in ipairs(settings) do
+        if entry.locked then
+            values[entry.id] = entry.savedValue
+        elseif entry.kind == "TextBox" then
+            values[entry.id] = entry.control.Text
+        else
+            values[entry.id] = entry.control:Get()
+        end
+    end
+    values.title = Window.TitleText
+    return {
+        schema = 1,
+        values = values,
+        activeStrategy = parameters.autofarm_strategy,
+        selectedUserId = runtime.SelectedUserId,
+        window = positionOf(Window.MainFrame),
+        launcher = positionOf(Window.MobileButton)
+    }
+end
+
+-- Validate the entire record before changing a single control.
+local function validateConfig(config)
+    assert(config.schema == 1 and type(config.values) == "table")
+    -- Profiles created before the Visuals tab have no entries for its controls.
+    for id in pairs(visualSettings) do
+        if config.values[id] == nil then config.values[id] = entries[id].options.Default end
+    end
+    if config.values.fling_role == "Murder" then config.values.fling_role = "Murderer" end
+    -- Older MM2 builds called the coin slider "intensity".
+    if config.values.farm_coin_amount == nil then
+        config.values.farm_coin_amount = config.values.intensity
+    end
+    for _, entry in ipairs(settings) do
+        local value = config.values[entry.id]
+        local kind = entry.kind
+        if entry.id == "selected_player" then
+            assert(type(value) == "string")
+            assert(config.selectedUserId == nil or type(config.selectedUserId) == "number")
+        elseif kind == "Toggle" then
+            assert(type(value) == "boolean")
+        elseif kind == "Slider" then
+            if entry.id == "farm_coin_amount" and type(value) == "number" then
+                value = math.clamp(value, entry.options.Min, entry.options.Max)
+                config.values[entry.id] = value
+            end
+            assert(type(value) == "number" and value >= entry.options.Min and value <= entry.options.Max)
+        elseif kind == "Dropdown" then
+            assert(type(value) == "string" and table.find(entry.options.Items, value))
+        else
+            assert(type(value) == "string")
+        end
+    end
+    for _, name in ipairs({"window", "launcher"}) do
+        local point = config[name]
+        if point ~= nil then
+            assert(type(point) == "table")
+            for _, axis in ipairs({"x", "y"}) do
+                local value = point[axis]
+                assert(type(value) == "number" and value >= 0 and value <= 1)
+            end
+        end
+    end
+end
+
+local function applyConfig(config)
+    validateConfig(config)
+    Window:SetAnimations(config.values.animations)
+    for _, entry in ipairs(settings) do
+        local control, value = entry.control, config.values[entry.id]
+        if entry.locked then
+            -- Preserve saved preferences without granting access to locked controls.
+            entry.savedValue = value
+            continue
+        end
+        if entry.id == "selected_player" then
+            if config.selectedUserId then
+                value = playerLabels[config.selectedUserId] or "None"
+            elseif not playerIds[value] then
+                value = "None"
+            end
+        end
+        if entry.kind == "TextBox" then
+            control.Text = value
+        else
+            control:Set(value, true)
+            value = control:Get()
+        end
+        if entry.id ~= "skychanger" and entry.id ~= "skybox_id" then
+            entry.options.Callback(value)
+        else
+            syncEntry(entry)
+        end
+    end
+    parameters.autofarm_strategy = parameters.autofarm_mode
+    if activePlan == "Premium" and config.activeStrategy == parameters.autofarm_mode_premium then
+        parameters.autofarm_strategy = parameters.autofarm_mode_premium
+    end
+    updateSky(parameters.skychanger, parameters.skybox_id, true)
+    restorePosition(Window.MainFrame, config.window)
+    restorePosition(Window.MobileButton, config.launcher)
+end
+
+local function configNotice(message, failed)
+    Window:Notify({
+        Title = failed and "Storage error" or "Settings",
+        Description = message,
+        Icon = failed and "Info" or "Check",
+        Duration = 4,
+    })
+end
+
+local function buildConfigManager(tab)
+    tab:CreateSection("Configurations")
+    if not canManage then
+        tab:CreateInfoBox({
+            Name = "File storage unavailable",
+            Text = "This environment does not provide the local file functions needed to manage JSON files."
+        })
+    else
+        local selector = tab:CreateDropdown({
+            Name = "Saved configs",
+            Items = {},
+            MaxVisible = 4
+        })
+        local nameBox = tab:CreateTextBox({
+            Name = "Config name",
+            Default = Storage.DefaultName,
+            Placeholder = "New or replacement name"
+        })
+
+        -- The active write target changes only after Create, Save or Load.
+        -- Browsing the dropdown never redirects pending edits to another profile.
+        local active, startup
+        local autoSave = false
+        local busy, restoring = false, false
+        local timer, dirty
+        local autoToggle, startupMenu, info
+        local OFF = "Off"
+
+        local function updateInfo()
+            if stopped then return end
+            parameters.auto_save = autoSave
+            parameters.auto_load = startup or "Off"
+            local mode = autoSave and (active and "On" or "Paused until you load a config") or "Off"
+            info.Text = "Active config: " .. (active or "None") .. "\nAuto-save: " .. mode
+        end
+
+        local function savePreferences()
+            writeJson(preferencesPath, {
+                schema = 1,
+                autoSave = autoSave,
+                startup = startup or "",
+            })
+        end
+
+        local function refresh(selected)
+            local names = listConfigs()
+            selector:Refresh(names)
+            if selected and table.find(names, selected) then selector:Set(selected, true) end
+
+            -- Prefix choices so even a config named "Off" can be selected.
+            local choices = {OFF}
+            for _, name in ipairs(names) do
+                table.insert(choices, "Load: " .. name)
+            end
+            startupMenu:Refresh(choices)
+            startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+            updateInfo()
+        end
+
+        local function run(operation)
+            if busy or Window.Destroyed then return end
+            busy = true
+            local ok, message = pcall(operation)
+            busy = false
+            if not ok then
+                configNotice("Check file permissions and the JSON contents.", true)
+            elseif message then
+                configNotice(message)
+            end
+        end
+
+        local function cancelTimer()
+            if timer then
+                task.cancel(timer)
+                timer = nil
+            end
+        end
+
+        cancelAutoSave = cancelTimer
+
+        local function activate(name)
+            cancelTimer()
+            active, dirty = name, false
+            updateInfo()
+        end
+
+        local function flush()
+            cancelTimer()
+            if not dirty or not autoSave or not active then return end
+            local path = configPath(active)
+            -- Do not silently recreate a missing file or overwrite broken JSON.
+            validateConfig(readJson(path))
+            local snapshot = captureConfig()
+            validateConfig(snapshot)
+            dirty = false
+            local ok, err = pcall(writeJson, path, snapshot)
+            if not ok then
+                dirty = true
+                error(err, 0)
+            end
+        end
+
+        -- Debounce slider drags and typing. No frame loop or idle disk writes.
+        local function changed()
+            if stopped or restoring or not autoSave or not active or Window.Destroyed then return end
+            dirty = true
+            cancelTimer()
+            timer = task.delay(Storage.AutoSaveDelay, function()
+                timer = nil
+                if Window.Destroyed or not dirty then return end
+                if busy or Window.drag then
+                    changed()
+                    return
+                end
+                run(flush)
+            end)
+        end
+
+        local function writeSettings(name)
+            local snapshot = captureConfig()
+            validateConfig(snapshot)
+            writeJson(configPath(name), snapshot)
+            activate(name)
+        end
+
+        local function restore(name)
+            local config = readJson(configPath(name))
+            validateConfig(config)
+            local previous = captureConfig()
+            restoring = true
+            local applied, err = pcall(applyConfig, config)
+            if not applied then pcall(applyConfig, previous) end
+            restoring = false
+            if not applied then error(err, 0) end
+            activate(name)
+            selector:Set(name, true)
+            nameBox.Text = name
+        end
+
+        local function changeStartup(choice)
+            if busy then
+                startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+                return
+            end
+            run(function()
+                local previous = startup
+                startup = nil
+                if choice ~= OFF then startup = choice:sub(7) end
+                local ok = pcall(function()
+                    if startup then validateConfig(readJson(configPath(startup))) end
+                    savePreferences()
+                end)
+                if not ok then
+                    startup = previous
+                    startupMenu:Set(startup and ("Load: " .. startup) or OFF, true)
+                    return configNotice("Could not set the startup config.", true)
+                end
+                updateInfo()
+                return startup and ("Will load " .. startup .. " on startup.") or "Auto-load disabled."
+            end)
+        end
+
+        local function changeAutoSave(enabled)
+            if busy then
+                autoToggle:Set(autoSave, true)
+                return
+            end
+            run(function()
+                if enabled and not active then
+                    autoToggle:Set(false, true)
+                    return configNotice("Create or load a config before enabling Auto-save.", true)
+                end
+                local previous = autoSave
+                local ok = pcall(function()
+                    if not enabled then flush() end
+                    autoSave = enabled
+                    savePreferences()
+                end)
+                if not ok then
+                    autoSave = previous
+                    autoToggle:Set(previous, true)
+                    return configNotice("Could not save your preference.", true)
+                end
+                if enabled then changed() end
+                updateInfo()
+            end)
+        end
+
+        info = tab:CreateInfoBox({Name = "Config status", Text = "No active config"})
+        autoToggle = tab:CreateToggle({
+            Name = "Auto-save",
+            Default = false,
+            Callback = changeAutoSave,
+        })
+        startupMenu = tab:CreateDropdown({
+            Name = "Auto-load",
+            Items = {OFF},
+            Default = OFF,
+            MaxVisible = 5,
+            Callback = changeStartup,
+        })
+
+        local function followName(old, replacement)
+            if active == old then activate(replacement) end
+            if startup == old then
+                startup = replacement
+                if not pcall(savePreferences) then
+                    configNotice("Could not update the startup preference.", true)
+                end
+            end
+        end
+
+        local function newName()
+            local name = cleanName(nameBox.Text)
+            if not name then
+                configNotice("Use a short name without dots, slashes or reserved file characters.", true)
+                return nil
+            end
+            for _, existing in ipairs(listConfigs()) do
+                if existing:lower() == name:lower() then
+                    configNotice("That name is already in use.", true)
+                    return nil
+                end
+            end
+            if isfile(configPath(name)) then
+                configNotice("That file already exists.", true)
+                return nil
+            end
+            return name
+        end
+
+        local function selectedName()
+            local name = selector:Get()
+            if name and isfile(configPath(name)) then return name end
+            refresh()
+            configNotice("Select a saved config first.", true)
+            return nil
+        end
+
+        local function createProfile()
+            local name = newName()
+            if not name then return end
+            flush()
+            writeSettings(name)
+            refresh(name)
+            return "Created " .. name .. "."
+        end
+
+        local function saveProfile()
+            local name = selectedName()
+            if not name then return end
+            if active ~= name then flush() end
+            writeSettings(name)
+            return "Saved " .. name .. "."
+        end
+
+        local function loadProfile()
+            local name = selectedName()
+            if not name then return end
+            flush()
+            restore(name)
+            return "Loaded " .. name .. "."
+        end
+
+        local function renameProfile()
+            local old = selectedName()
+            if not old then return end
+            local name = newName()
+            if not name then return end
+            if active == old then flush() end
+            local config = readJson(configPath(old))
+            validateConfig(config)
+            writeJson(configPath(name), config)
+            delfile(configPath(old))
+            assert(not isfile(configPath(old)))
+            followName(old, name)
+            refresh(name)
+            return "Renamed " .. old .. " to " .. name .. "."
+        end
+
+        local function removeProfile()
+            local name = selectedName()
+            if not name then return end
+            confirmStorage("Delete config?", "Permanently remove " .. name .. ".json?", function()
+                run(function()
+                    delfile(configPath(name))
+                    assert(not isfile(configPath(name)))
+                    followName(name, nil)
+                    refresh()
+                    return "Deleted " .. name .. "."
+                end)
+            end)
+        end
+
+        -- Create and Rename use the text field. All other actions use the selection.
+        addButton(tab, "Create config", function() run(createProfile) end)
+        addButton(tab, "Save selected config", function() run(saveProfile) end)
+        addButton(tab, "Load selected config", function() run(loadProfile) end)
+        addButton(tab, "Rename selected config", function() run(renameProfile) end)
+        addButton(tab, "Refresh config list", function() run(refresh) end)
+        addPrimaryButton(tab, "Delete selected config", function() run(removeProfile) end, Color3.fromRGB(180, 45, 60))
+        -- Observe only controls registered through setting(). File-management
+        -- controls, key entry and notifications are intentionally excluded.
+        local watched = setmetatable({}, {__mode = "k"})
+        local function watchPosition(widget)
+            if not widget or watched[widget] then return end
+            watched[widget] = true
+            widget:GetPropertyChangedSignal("Position"):Connect(function()
+                if not Window.Collapsed then changed() end
+            end)
+        end
+
+        local function observeControls()
+            for _, entry in ipairs(settings) do
+                if entry.locked then continue end
+                local control = entry.control
+                if entry.kind == "TextBox" then
+                    control:GetPropertyChangedSignal("Text"):Connect(changed)
+                else
+                    -- Set also handles programmatic resets. Dropdown refreshes
+                    -- can change a selection even when no callback is emitted.
+                    local function observe(method)
+                        local original = control[method]
+                        control[method] = function(self, ...)
+                            local before = self:Get()
+                            original(self, ...)
+                            local switching = method == "Set" and (entry.id == "autofarm_mode"
+                                or entry.id == "autofarm_mode_premium") and parameters.autofarm_strategy ~= self:Get()
+                            if switching then parameters.autofarm_strategy = self:Get() end
+                            if before ~= self:Get() or switching then
+                                syncEntry(entry)
+                                changed()
+                            end
+                        end
+                    end
+                    observe("Set")
+                    if entry.kind == "Dropdown" then observe("Refresh") end
+                end
+            end
+            watchPosition(Window.MainFrame)
+            watchPosition(Window.MobileButton)
+            Window:_connect(Window.Root.ChildAdded, function(child)
+                if child.Name == "Launcher" then watchPosition(child) end
+            end)
+            Window:_connect(Window.ScreenGui.Destroying, cancelTimer)
+        end
+
+        -- Restore only after every tab has registered its controls.
+        initializeProfiles = function()
+            local ok = pcall(function()
+                ensureFolder()
+                if isfile(preferencesPath) then
+                    local preferences = readJson(preferencesPath)
+                    assert(preferences.schema == 1)
+                    autoSave = preferences.autoSave == true
+                    startup = cleanName(preferences.startup)
+                end
+                refresh(startup)
+                if startup then
+                    if not isfile(configPath(startup)) then
+                        startup = nil
+                        savePreferences()
+                        refresh()
+                        configNotice("Startup config was removed. Auto-load is off.", true)
+                    else
+                        restore(startup)
+                        configNotice("Loaded " .. startup .. " on startup.")
+                    end
+                end
+            end)
+            if not ok then
+                startup = nil
+                autoSave = false
+                activate(nil)
+                pcall(refresh)
+                configNotice("Could not load startup settings. Using defaults.", true)
+            end
+            autoToggle:Set(autoSave, true)
+            updateInfo()
+            observeControls()
+        end
+
+        flushBeforeExit = function()
+            if busy then
+                configNotice("A file operation is still in progress. Try again.", true)
+                return false
+            end
+            if not pcall(flush) then
+                cancelTimer()
+                autoSave = false
+                autoToggle:Set(false, true)
+                updateInfo()
+                configNotice("Auto-save paused. Save a new config or confirm exit again to discard changes.", true)
+                return false
+            end
+            return true
+        end
+    end
+
+    tab:CreateSection("Saved Premium key")
+    if canStore then
+        tab:CreateInfoBox({
+            Name = "Local sign-in",
+            Text = "Your key is stored separately in plain text on this device. Forget it to enter a key next time."
+        })
+        addButton(tab, "Forget saved key", function()
+            confirmStorage("Forget saved key?", "Your current session will stay open. Next time you can choose a plan again.", function()
+                local ok = pcall(forgetKey)
+                configNotice(ok and "Saved key removed." or "Could not remove the key.", not ok)
+            end, "Forget")
+        end)
+    else
+        tab:CreateInfoBox({Name = "Manual sign-in", Text = "This environment cannot save keys locally."})
+    end
+end
+
+local function buildHome(Home, AreumUI)
+    Home:CreateSection("Welcome")
+
+    Home:CreateInfoBox({
+        Name = "Areum Hub",
+        Text = "Welcome to Areum Hub. "
+            .. "Use the tabs to configure your MM2 interface test."
+    })
+
+    local Status = Home:CreateInfoBox({
+        Name = "Loader Info",
+        Text = libraryInfo(AreumUI)
+    })
+
+    roleBox = Home:CreateInfoBox({Name = "Your role", Text = "Unknown"})
+    refreshRole()
+
+    Home:CreateSection("Navigation")
+
+    local function goTo(tabName)
+        return function()
+            Window:SelectTab(tabName)
+        end
+    end
+
+    addButton(Home, "View Autofarm Settings", goTo("Autofarm"))
+    addButton(Home, "View Player Settings", goTo("General"))
+    addButton(Home, "Customize UI Appearance", goTo("Appearance"))
+    addPrimaryButton(Home, "Open Settings", goTo("Settings"))
+    return Status
+end
+
+-- Autofarm controls --------------------------------------------------------
+local function buildAutofarm(Autofarm)
+
+    Autofarm:CreateInfoBox({
+        Name = "Autofarm Info",
+        Text = [[
+            The autofarm will automatically collect coins and event currency for you.
+            You can configure the amount of coins to farm, the method of farming.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice farm!
+        ]]
+    })
+
+    setting(Autofarm, "afk_mode", "Toggle", {
+        Name = "AFK-Farm Mode",
+        Default = false,
+    })
+
+    Autofarm:CreateSection("Autofarm Methods")
+
+    setting(Autofarm, "autofarm_process", "Toggle", {
+        Name = "Autofarm Coins",
+        Default = false,
+    })
+
+    setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
+        Name = "Autofarm Event Currency 🔴",
+        Default = false,
+    })
+
+    Autofarm:CreateSection("Autofarm Configuration")
+
+    local maxCoins = Players.LocalPlayer:GetAttribute("Elite") == true and 50 or 40
+
+    setting(Autofarm, "farm_coin_amount", "Slider", {
+        Name = "Farm Coin Amount",
+        Min = 2,
+        Max = maxCoins,
+        Default = 40,
+        Step = 1,
+        Suffix = " Coins",
+    })
+
+    setting(Autofarm, "autofarm_mode", "Dropdown", {
+        Name = "Autofarm Mode",
+        Items = {
+            "Walk to Coins",
+            "Teleport to Coins"
+        },
+
+        Default = "Teleport to Coins",
+    })
+
+    setting(Autofarm, "autofarm_mode_premium", "Dropdown", {
+        Name = "Autofarm Mode Plus ⭐",
+        Items = {
+            "Tween to Coins",
+            "Hidden Tween to Coins",
+        },
+
+        Default = "Hidden Tween to Coins",
+    })
+
+    Autofarm:CreateInfoBox({
+        Name = "Autofarm Warning",
+        Text = "Speed values are saved in your configuration. Changing them does not move your character."
+    })
+
+    setting(Autofarm, "teleport_speed_rate", "Slider", {
+        Name = "Teleport Speed Rate",
+        Min = 0.5,
+        Max = 2,
+        Default = 1,
+        Step = 0.1,
+        Suffix = "x",
+    })
+
+    setting(Autofarm, "tween_speed", "Slider", {
+        Name = "Tween Speed",
+        Min = 0.5,
+        Max = 3,
+        Default = 1,
+        Step = 0.1,
+        Suffix = "x",
+    })
+
+    Autofarm:CreateSection("XP Farming Configuration")
+
+    setting(Autofarm, "reset_on_finish", "Toggle", {
+        Name = "Reset when Finished",
+        Default = false,
+    })
+
+    setting(Autofarm, "fling_murder_on_finish", "Toggle", {
+        Name = "Fling Murderer when Finished ⭐",
+        Default = false,
+    })
+
+    setting(Autofarm, "shoot_murder_on_finish", "Toggle", {
+        Name = "Shoot Murderer when Finished [SHERIFF-ONLY] ⭐",
+        Default = false,
+    })
+
+    setting(Autofarm, "kill_all_on_finish", "Toggle", {
+        Name = "Kill All when Finished [MURDERER-ONLY] ⭐",
+        Default = false,
+    })
+end
+
+-- Player picker ------------------------------------------------------------
+-- Names are presentation only. Configs store the numeric UserId separately.
+local function createPlayerPicker(tab)
+    local options = {
+        Name = "Selected Player",
+        Items = {"None"},
+        Default = "None",
+    }
+    local picker = setting(tab, "selected_player", "Dropdown", options)
+
+    local function refresh(leaving)
+        if stopped then return end
+        local selectedId = runtime.SelectedUserId
+        local names = {}
+        table.clear(playerIds)
+        table.clear(playerLabels)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= Players.LocalPlayer and player ~= leaving then
+                local label = player.DisplayName .. " | @" .. player.Name
+                playerIds[label] = player.UserId
+                playerLabels[player.UserId] = label
+                table.insert(names, label)
+            end
+        end
+        table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        table.insert(names, 1, "None")
+        options.Items = names
+        picker:Refresh(names)
+        picker:Set(playerLabels[selectedId] or "None", true)
+        syncEntry(entries.selected_player)
+    end
+
+    -- PlayerRemoving can fire before GetPlayers stops returning that player.
+    Window:_connect(Players.PlayerAdded, function() refresh(nil) end)
+    Window:_connect(Players.PlayerRemoving, refresh)
+    refresh(nil)
+end
+
+-- General controls ---------------------------------------------------------
+local function buildGeneral(General)
+    General:CreateInfoBox({
+        Name = "General Tab Info:",
+        Text = [[
+            General tab is used for basic gameplay.
+            Don't abuse features too much (please).
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
+    General:CreateSection("Game Methods | Player Specific")
+    createPlayerPicker(General)
+
+    actionButton(General, "fling_player", "Fling Player")
+
+    actionButton(General, "kill_player", "Kill Player [MURDERER-ONLY]")
+
+    actionButton(General, "shoot_player", "Shoot Player [SHERIFF-ONLY]")
+
+    setting(General, "spawnkill_player", "Toggle", {
+        Name = "Spawnkill Player",
+        Default = false,
+    })
+
+    General:CreateSection("Game Methods | All Players")
+
+    actionButton(General, "fling_everyone", "Fling Everyone")
+
+    General:CreateSection("Game Methods | Roles")
+
+    setting(General, "fling_role", "Dropdown", {
+        Name = "Fling Role",
+        Items = {"None", "Murderer", "Sheriff", "Innocents"},
+
+        Default = "None",
+    })
+
+    setting(General, "kill_role", "Dropdown", {
+        Name = "Kill Role",
+        Items = {"None", "Sheriff", "Innocents"},
+
+        Default = "None",
+    })
+
+    actionButton(General, "fling_role", "Fling Role")
+    actionButton(General, "kill_role", "Kill Role")
+
+    General:CreateSection("Sheriff | Configuration")
+    actionButton(General, "shoot_murder", "Shoot Murderer")
+    actionButton(General, "silent_shoot_murder", "Silent Shoot Murderer")
+    actionButton(General, "collect_gun", "Collect Gun")
+
+    setting(General, "silent_aim", "Toggle", {
+        Name = "Silent Aim",
+        Default = false,
+    })
+
+    setting(General, "auto_collect_gun", "Toggle", {
+        Name = "Auto Collect Gun ⭐",
+        Default = false,
+    })
+
+    General:CreateSection("Murderer | Configuration")
+    actionButton(General, "kill_everyone", "Kill Everyone")
+
+    setting(General, "kill_aura", "Toggle", {
+        Name = "Kill Aura",
+        Default = false,
+    })
+
+    setting(General, "kill_aura_range", "Slider", {
+        Name = "Kill Aura Range",
+        Min = 3,
+        Max = 75,
+        Default = 20,
+        Step = 1,
+        Suffix = " studs",
+    })
+
+    setting(General, "hitbox_expand", "Toggle", {
+        Name = "Hitbox Expand",
+        Default = false,
+    })
+
+    setting(General, "hitbox_expand_range", "Slider", {
+        Name = "Hitbox Expand Range",
+        Min = 5,
+        Max = 50,
+        Default = 15,
+        Step = 1,
+        Suffix = " studs",
+    })
+
+    setting(General, "gun_trap", "Toggle", {
+        Name = "Gun Trap [W.I.P.] ⭐",
+        Default = false,
+    })
+
+    setting(General, "gun_trap_range", "Slider", {
+        Name = "Gun Trap Range ⭐",
+        Min = 1,
+        Max = 25,
+        Default = 15,
+        Step = 1,
+        Suffix = " studs",
+    })
+    
+end
+
+local function buildPlayerTab(PlayerTab)
+    PlayerTab:CreateInfoBox({
+        Name = "Player Tab Info:",
+        Text = [[
+            Player tab is used for character configuration.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
+    PlayerTab:CreateSection("Character | Anti-Stuff Configuration")
+
+    setting(PlayerTab, "anti_fling", "Toggle", {
+        Name = "Anti-Fling",
+        Default = false,
+    })
+
+    setting(PlayerTab, "anti_void", "Toggle", {
+        Name = "Anti-Void",
+        Default = false,
+    })
+
+    setting(PlayerTab, "anti_kick", "Toggle", {
+        Name = "Anti-Kick ⭐",
+        Default = false,
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "Anti-kick Note:",
+        Text = [[
+            This setting will try to prevent you from being kicked.
+            It tries to minimize coin collection to prevent position mismatches.
+        ]]
+    })
+
+    PlayerTab:CreateSection("Character | Movement Configuration")
+
+    setting(PlayerTab, "noclip", "Toggle", {
+        Name = "Noclip",
+        Default = false,
+    })
+
+    setting(PlayerTab, "safe_noclip", "Toggle", {
+        Name = "Safe Noclip ⭐",
+        Default = false,
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "Safe Noclip Note:",
+        Text = [[
+            This setting will try to prevent you from falling out of the map.
+            Can break on game updates ⚠
+        ]]
+    })
+
+    setting(PlayerTab, "walkspeed", "Toggle", {
+        Name = "Walkspeed Modifier",
+        Default = false,
+    })
+
+    setting(PlayerTab, "walkspeed_speed", "Slider", {
+        Name = "Player's Speed",
+        Min = 1,
+        Max = 200,
+        Default = 16,
+        Step = 1,
+        Suffix = " speed",
+    })
+
+    PlayerTab:CreateInfoBox({
+        Name = "WARNING:",
+        Text = [[
+            Playing on high speed may result kick.
+            Avoid collecting coins on high speeds!
+        ]]
+    })
+
+    setting(PlayerTab, "jumppower", "Toggle", {
+        Name = "Jump Power Modifier",
+        Default = false,
+    })
+
+    setting(PlayerTab, "jumppower_strengh", "Slider", {
+        Name = "Player's Jump Strengh",
+        Min = 0,
+        Max = 300,
+        Default = 50,
+        Step = 1,
+        Suffix = " strengh",
+    })
+    
+end
+
+local function buildVisuals(Visuals)
+    local function visual(tab, id, kind, options)
+        visualSettings[id] = true
+        return setting(tab, id, kind, options)
+    end
+    Visuals:CreateInfoBox({
+        Name = "Visuals Tab Info:",
+        Text = [[
+            Visuals tab is used for UI / World Look editing.
+            Please note that some features are only available for Premium users ⭐
+            Have a nice gameplay experience!
+        ]]
+    })
+
+    Visuals:CreateSection("World | World Configuration")
+
+    visual(Visuals, "fullbright", "Toggle", {
+        Name = "Fullbright",
+        Callback = setFullbright,
+        Default = false,
+    })
+
+    visual(Visuals, "skychanger", "Toggle", {
+        Name = "Skybox Changer",
+        Callback = function(enabled)
+            updateSky(enabled, parameters.skybox_id, true)
+        end,
+        Default = false,
+    })
+
+    visual(Visuals, "skybox_id", "TextBox", {
+        Name = "Set Skybox ID",
+        Default = "",
+        Placeholder = "rbxassetid://..",
+        Callback = function(text)
+            updateSky(parameters.skychanger, text, true)
+        end
+    })
+
+    Visuals:CreateSection("Visuals | ESPs & Traces")
+
+    visual(Visuals, "esp_everyone", "Toggle", {
+        Name = "ESP Everyone",
+        Default = false,
+    })
+
+    visual(Visuals, "esp_innocents", "Toggle", {
+        Name = "ESP Innocents",
+        Default = false,
+    })
+
+    visual(Visuals, "esp_murderer", "Toggle", {
+        Name = "ESP Murderer",
+        Default = false,
+    })
+
+    visual(Visuals, "esp_sheriff", "Toggle", {
+        Name = "ESP Sheriff",
+        Default = false,
+    })
+
+    visual(Visuals, "esp_gun", "Toggle", {
+        Name = "ESP Gun",
+        Default = false,
+    })
+
+    visual(Visuals, "tracers", "Toggle", {
+        Name = "Tracers",
+        Default = false,
+    })
+
+    Visuals:CreateSection("Visuals | Configurations")
+
+    visual(Visuals, "esp_outline_transparency", "Slider", {
+        Name = "ESP Outline Transparency",
+        Min = 0,
+        Max = 100,
+        Default = 0,
+        Step = 1,
+        Suffix = "%",
+    })
+
+    visual(Visuals, "esp_fill_transparency", "Slider", {
+        Name = "ESP Fill Transparency",
+        Min = 0,
+        Max = 100,
+        Default = 50,
+        Step = 1,
+        Suffix = "%",
+    })
+
+    Visuals:CreateSection("Visuals | In-Game UI")
+
+    visual(Visuals, "death_screen", "Toggle", {
+        Name = "Death Screen Hidden",
+        Default = false,
+    })
+
+    
+end
+
+-- Keep the Home summary synchronized with changes made on Appearance.
+local function buildAppearance(Appearance, AreumUI, Home, Status)
+    Appearance:CreateSection("Theme")
+
+    local backgroundInput
+
+    setting(Appearance, "theme", "Dropdown", {
+        Name = "Theme",
+        Items = Window:GetThemes(),
+        Default = Window:GetTheme(),
+        Callback = function(name)
+            local hadOverride = Window.CustomBackground ~= ""
+            if not Window:SetTheme(name) then
+                return
+            end
+
+            -- The base library preserves custom artwork. This demo switches the full preset.
+            if hadOverride then
+                Window:ResetBackground()
+            end
+            backgroundInput.Text = ""
+
+            Status.Text = libraryInfo(AreumUI)
+        end
+    })
+
+    setting(Appearance, "snow", "Toggle", {
+        Name = "Snowfall on Xmas",
+        Default = Window.SnowEnabled,
+        Callback = function(enabled)
+            Window:SetSnowEnabled(enabled)
+        end
+    })
+
+    Appearance:CreateSection("Background")
+
+    backgroundInput = setting(Appearance, "background", "TextBox", {
+        Name = "Custom image",
+        Placeholder = "Enter asset ID...",
+        Callback = function(text)
+            Window:UpdateBackground(text)
+        end
+    })
+
+    local transparency = setting(Appearance, "transparency", "Slider", {
+        Name = "Background transparency",
+        Min = 0,
+        Max = 100,
+        Default = math.round(Window.BackgroundTransparency * 100),
+        Step = 1,
+        Suffix = "%",
+        Callback = function(value)
+            Window:SetBackgroundTransparency(value / 100)
+        end
+    })
+
+    addButton(Appearance, "Restore theme background", function()
+        backgroundInput.Text = ""
+        Window:ResetBackground()
+        transparency:Set(65)
+    end)
+
+    Appearance:CreateSection("Window and navigation")
+
+    setting(Appearance, "title", "TextBox", {
+        Name = "Window title",
+        Default = Window.TitleText,
+        Placeholder = "Enter title...",
+        Callback = function(text)
+            if text ~= "" then
+                Window:SetTitle(text)
+            end
+        end
+    })
+
+    setting(Appearance, "animations", "Toggle", {
+        Name = "Smooth animations",
+        Default = Window.Animations,
+        Callback = function(enabled)
+            Window:SetAnimations(enabled)
+        end
+    })
+
+    local floating
+    floating = setting(Appearance, "floating", "Toggle", {
+        Name = "Mobile Button",
+        Default = Window.MobileButton ~= nil,
+        Callback = function(Value)
+            if Value then
+                if Window.MobileButton then
+                    Window.MobileButton.Visible = true
+                else
+                    Window:CreateMobileButton({
+                        Text = "A",
+
+                        Size = 50,
+                        Radius = 13,
+
+                        Draggable = true
+                    })
+                end
+            elseif Window.MobileButton then
+                if game:GetService("UserInputService").KeyboardEnabled then
+                    Window.MobileButton.Visible = false
+                else
+                    floating:Set(true, true)
+                    warn("[AreumUI] Floating button retained for touch access.")
+                end
+            end
+        end
+    })
+end
+
+local function buildSettings(Settings)
+    buildConfigManager(Settings)
+    Settings:CreateSection("Keyboard")
+
+    setting(Settings, "hotkey", "Dropdown", {
+        Name = "Toggle Key",
+        Items = {
+            "LeftControl",
+            "RightControl",
+            "LeftAlt",
+            "RightAlt",
+            "Insert",
+            "Home"
+        },
+
+        Default = "LeftControl",
+        Callback = function(Value)
+            Window.ToggleKey = Enum.KeyCode[Value]
+
+            print("[AreumUI] Toggle key:", Value)
+        end
+    })
+
+    Settings:CreateInfoBox({
+        Name = "Interface Controls",
+        Text = "Use the selected toggle key or mobile button to reopen a hidden window. "
+            .. "Ending a session requires running the loader again."
+    })
+
+    addPrimaryButton(Settings, "Unload Interface", function()
+        Window:RequestUnload()
+    end, Color3.fromRGB(180, 45, 60))
+end
+
+-- Startup sequence
 -- ------------------------------------------------------------------------
 
-function Window:RequestUnload()
-    if self.Destroyed or self.ConfirmingUnload then
-        return
-    end
+local function buildInterface(AreumUI)
+    stage("Interface", "Creating window")
+    createWindow(AreumUI)
 
-    self:_finishDrag()
-    if self.OnUnloadRequest then
-        self.OnUnloadRequest(self)
-    else
-        self.ConfirmingUnload = true
-        self:Destroy()
-    end
+    stage("Interface", "Building navigation")
+    local Home = Window:CreateTab("Home", "Home")
+    local Autofarm = Window:CreateTab("Autofarm", "Bolt")
+    local General = Window:CreateTab("General", "Code")
+    local PlayerTab = Window:CreateTab("Player", "User")
+    local Visuals = Window:CreateTab("Visuals", "Folder")
+    local Appearance = Window:CreateTab("Appearance", "Sun")
+    local Settings = Window:CreateTab("Settings", "Settings")
+
+    stage("Interface", "Preparing controls")
+    local status = buildHome(Home, AreumUI)
+    buildAutofarm(Autofarm)
+    buildGeneral(General)
+    buildPlayerTab(PlayerTab)
+    buildVisuals(Visuals)
+
+    stage("Interface", "Applying appearance")
+    buildAppearance(Appearance, AreumUI, Home, status)
+
+    stage("Interface", "Connecting shortcuts")
+    buildSettings(Settings)
+    return AreumUI.Version
 end
 
-function Window:Destroy(fromGui)
-    if self.Destroyed then
-        return
+local function start()
+    if not pcall(prepareStorage) then
+        keyWarning = "Could not prepare Areum-Hub storage. Check local file permissions."
     end
-    -- A confirmed user exit can animate. External destruction must clean up now.
-    if not fromGui and self.ConfirmingUnload and self.Animations and self.MainFrame.Visible then
-        if self.ClosingForUnload then return end
-        self.ClosingForUnload = true
-        self.IsOpen = false
-        self:_finishDrag()
-        self:_refreshSnow()
-        self.MainFrame.Interactable = false
-        if self.MobileButton then self.MobileButton.Visible = false end
-        scaleWindow(self, false, function()
-            self.MainFrame.Visible = false
-            self:Destroy()
-        end)
-        return
+    if not authorize() then return nil end
+
+    local libraries = {}
+    for _, entry in ipairs(libraryList) do
+        libraries[entry.name] = loadLibrary(entry, stage)
     end
-    self.Destroyed, self.IsOpen, self.drag = true, false, nil
-    for _, notice in ipairs(self.notices) do
-        if notice.timer then task.cancel(notice.timer) end
-    end
-    table.clear(self.notices)
-    table.clear(self.waiting)
-    self:_refreshSnow()
-    for _, connection in ipairs(self.Connections) do
-        connection:Disconnect()
-    end
-    for _, map in pairs(self.moves) do
-        for key, tween in pairs(map) do
-            map[key] = nil
-            tween:Cancel()
-            tween:Destroy()
-        end
-    end
-    if not fromGui then
-        self.ScreenGui:Destroy()
-    end
-    for _, map in ipairs({self.Connections, self.moves, self.colors, self.Tabs, self.TabButtons, self.Pages}) do
-        table.clear(map)
-    end
-    for k, v in pairs(self) do
-        if typeof(v) == "Instance" then
-            self[k] = nil
-        end
-    end
+    return buildInterface(libraries["Areum UI"])
 end
 
-Window.Unload = Window.Destroy
+-- A startup failure must clean up immediately, without a confirmation prompt.
+local success, result = pcall(start)
+if not success then
+    warn("[AreumUI] " .. currentStage .. " failed: " .. tostring(result))
+    if Window then
+        pcall(function() Window:Destroy() end)
+    end
+    splash:finish(false, total)
+    error(result, 0)
+end
 
-return AreumUI
+if result == nil then
+    splash:finish(nil, total)
+    return
+end
+
+splash:finish(true, total)
+Window.ScreenGui.Enabled = true
+if initializeProfiles then
+    -- Allow Roblox to measure the enabled GUI before restoring drag positions.
+    task.wait()
+    initializeProfiles()
+end
+Window:Open()
+startMainLoop()
+
+-- A single welcome notification also demonstrates the API on startup.
+Window:Notify({
+    Title = "Areum Hub is ready",
+    Description = activePlan .. " plan is active.",
+    Icon = "Check",
+    Duration = 4,
+})
+
+if keyWarning then configNotice(keyWarning, true) end
+print("[AreumUI] Loaded version", result)

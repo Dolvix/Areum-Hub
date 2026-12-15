@@ -165,7 +165,7 @@ end
 -- Animation and color bindings
 -- ------------------------------------------------------------------------
 
-function Window:_tween(object, key, value, seconds, done)
+function Window:_tween(object, key, value, seconds, done, style, direction)
     if self.Destroyed then
         return
     end
@@ -187,7 +187,9 @@ function Window:_tween(object, key, value, seconds, done)
         end
         return
     end
-    local tween = TweenService:Create(object, TweenInfo.new(seconds or 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+    local timing = TweenInfo.new(seconds or 0.2, style or Enum.EasingStyle.Quart,
+        direction or Enum.EasingDirection.Out)
+    local tween = TweenService:Create(object, timing, {
         [key] = value
     })
     active[key] = tween
@@ -812,9 +814,19 @@ end
 -- Visibility and collapse
 -- ------------------------------------------------------------------------
 
+-- Keep the center pivot fixed and shorten interrupted transitions.
+local function scaleWindow(window, opening, finished)
+    local target = opening and 1 or 0
+    local distance = math.abs(window.WindowScale.Scale - target)
+    local duration = (opening and 0.42 or 0.36) * math.sqrt(distance)
+    window:_tween(window.WindowScale, "Scale", target, duration, finished,
+        opening and Enum.EasingStyle.Cubic or Enum.EasingStyle.Sine,
+        opening and Enum.EasingDirection.Out or Enum.EasingDirection.InOut)
+end
+
 function Window:SetVisible(on)
     on = not not on
-    if self.Destroyed or on == self.IsOpen then
+    if self.Destroyed or self.ClosingForUnload or on == self.IsOpen then
         return
     end
     self:_finishDrag()
@@ -825,7 +837,7 @@ function Window:SetVisible(on)
     self.IsOpen = on
     self:_refreshSnow()
     self.MainFrame.Visible = true
-    self:_tween(self.WindowScale, "Scale", on and 1 or 0.91, on and 0.32 or 0.16, function()
+    scaleWindow(self, on, function()
         self.MainFrame.Visible = self.IsOpen
     end)
 end
@@ -968,7 +980,7 @@ function AreumUI:CreateWindow(config)
     window.MainFrame = main
     window:_addStroke(main)
     window.WindowScale = create("UIScale", main, {
-        Scale = 0.91
+        Scale = 0
     })
     -- The gradient affects only this background, never the text or controls.
     local background = rounded(create("Frame", main, {
@@ -1586,12 +1598,28 @@ function Window:RequestUnload()
     if self.OnUnloadRequest then
         self.OnUnloadRequest(self)
     else
+        self.ConfirmingUnload = true
         self:Destroy()
     end
 end
 
 function Window:Destroy(fromGui)
     if self.Destroyed then
+        return
+    end
+    -- A confirmed user exit can animate. External destruction must clean up now.
+    if not fromGui and self.ConfirmingUnload and self.Animations and self.MainFrame.Visible then
+        if self.ClosingForUnload then return end
+        self.ClosingForUnload = true
+        self.IsOpen = false
+        self:_finishDrag()
+        self:_refreshSnow()
+        self.MainFrame.Interactable = false
+        if self.MobileButton then self.MobileButton.Visible = false end
+        scaleWindow(self, false, function()
+            self.MainFrame.Visible = false
+            self:Destroy()
+        end)
         return
     end
     self.Destroyed, self.IsOpen, self.drag = true, false, nil
