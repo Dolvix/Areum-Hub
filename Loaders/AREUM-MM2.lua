@@ -1504,6 +1504,19 @@ local function createLocalEffects()
 end
 
 local updateEffects, clearEffects
+local updateCoins, clearCoins, stopCoins
+
+-- Called once after the configured bag limit is reached and movement has stopped.
+local function finished_collecting(bagCount, sessionTotal)
+    Window:Notify({
+        Title = "Coin limit reached",
+        Description = string.format("In bag: %d   |   Collected this session: %d", bagCount, sessionTotal),
+        Icon = "Check",
+        Duration = 4,
+    })
+end
+runtime.finished_collecting = finished_collecting
+runtime.all_session_coins_collected = 0
 
 -- AFK dashboard. Stats are supplied by the session, never written into profiles.
 runtime.Stats = {CoinsGained = 0, XPGained = 0, RoundsWon = 0}
@@ -2067,6 +2080,9 @@ local function stopSession()
     if stopped then return end
     stopped = true
     runtime.Running = false
+    if clearCoins then clearCoins() end
+    updateCoins, clearCoins, stopCoins = nil, nil, nil
+    runtime.finished_collecting, runtime.all_session_coins_collected = nil, nil
     if premiumView then premiumView.destroy() end
     if clearNavigation then
         clearNavigation()
@@ -2485,8 +2501,202 @@ local function createNavigation()
     return update, clear
 end
 
+-- Tween strategy. The bag confirms gains, even if a coin disappears before touch fires.
+local function createCoinTracker()
+    local player = Players.LocalPlayer
+    local path = {"MainGUI", "Game", "CoinBags", "Container", "Coin", "CurrencyFrame", "Icon", "Coins"}
+    local baseSpeed = 16
+    local label, labelChanged, lastCount
+    local root, container, target, tween, touch, completed
+    local lastPickup, arrived, speed, destination, touched
+    local ignored = setmetatable({}, {__mode = "k"})
+    local running = false
+
+    local function getLabel()
+        local node = playerGui
+        for _, name in ipairs(path) do
+            node = node:FindFirstChild(name)
+            if not node then return nil end
+        end
+        if node:IsA("TextLabel") then return node end
+    end
+
+    local function getContainer()
+        if container then
+            local map = container.Parent
+            if map and map.Parent == workspace and map:GetAttribute("MapID") ~= nil
+                and container.Name == "CoinContainer" then return container end
+        end
+        -- The container may replicate several ticks after the map.
+        for _, map in ipairs(workspace:GetChildren()) do
+            if map:IsA("Model") and map:GetAttribute("MapID") ~= nil then
+                local folder = map:FindFirstChild("CoinContainer")
+                if folder then return folder end
+            end
+        end
+        return nil
+    end
+
+    local function cancelMove()
+        if touch then touch:Disconnect() end
+        if completed then completed:Disconnect() end
+        if tween then
+            tween:Cancel()
+            tween:Destroy()
+        end
+        touch, completed, tween, target, arrived, destination, touched = nil, nil, nil, nil, nil, nil, false
+    end
+
+    local function resetRoute()
+        cancelMove()
+        root, container, lastPickup = nil, nil, nil
+        table.clear(ignored)
+    end
+
+    local function stop()
+        running = false
+        resetRoute()
+    end
+
+    local function finish(count)
+        if not running then return end
+        stop()
+        runtime.Set("autofarm_process", false)
+        local callback = runtime.finished_collecting
+        if type(callback) == "function" then
+            task.spawn(function()
+                if stopped then return end
+                local ok, err = pcall(callback, count, runtime.all_session_coins_collected)
+                if not ok then warn("[Areum] finished_collecting: " .. tostring(err)) end
+            end)
+        end
+    end
+
+    local function readBag()
+        if stopped or not label or not label:IsDescendantOf(playerGui) then return nil end
+        local plain = label.Text:gsub("<[^>]*>", "")
+        local digits = plain:match("%d+")
+        local count = digits and tonumber(digits)
+        if not count then return nil end
+        local before = lastCount
+        lastCount = count
+        if before and count > before then
+            runtime.all_session_coins_collected += count - before
+            runtime.Stats.CoinsGained = runtime.all_session_coins_collected
+            if running then
+                local now = os.clock()
+                lastPickup = arrived or now
+                if target and root and (arrived or (root.Position - target.Position).Magnitude <= 5) then
+                    ignored[target] = now + 2
+                    cancelMove()
+                end
+            end
+        elseif before and count < before then
+            resetRoute()
+        end
+        if running and count >= parameters.farm_coin_amount then finish(count) end
+        return count
+    end
+
+    local function observeBag()
+        if not label or not label:IsDescendantOf(playerGui) then
+            if labelChanged then labelChanged:Disconnect() end
+            label, labelChanged = getLabel(), nil
+            if not label then return nil end
+            labelChanged = label:GetPropertyChangedSignal("Text"):Connect(readBag)
+        end
+        return readBag()
+    end
+
+    local function nearest(now)
+        local best, shortest = nil, math.huge
+        for _, coin in ipairs(container:GetChildren()) do
+            if coin.Name ~= "Coin_Server" or not coin:IsA("BasePart") then continue end
+            if ignored[coin] and ignored[coin] > now then continue end
+            local distance = (root.Position - coin.Position).Magnitude
+            if distance < shortest then best, shortest = coin, distance end
+        end
+        return best, shortest
+    end
+
+    local function travel(coin, distance, rate)
+        target, speed, destination = coin, rate, coin.Position
+        local moving = TweenService:Create(root,
+            TweenInfo.new(math.max(distance / rate, 0.01), Enum.EasingStyle.Linear),
+            {CFrame = root.CFrame + (destination - root.Position)})
+        tween = moving
+        if coin.CanTouch then
+            touch = coin.Touched:Connect(function(part)
+                if tween ~= moving or arrived or not player.Character then return end
+                if part:IsDescendantOf(player.Character) then
+                    arrived, touched = os.clock(), true
+                    moving:Cancel()
+                end
+            end)
+        end
+        completed = moving.Completed:Connect(function(state)
+            if tween == moving and state == Enum.PlaybackState.Completed then
+                arrived = arrived or os.clock()
+            end
+        end)
+        moving:Play()
+    end
+
+    local function update(values)
+        local enabled = activePlan == "Premium" and values.autofarm_process
+            and values.autofarm_mode == "Tween to Coins"
+        if not enabled and running then stop() end
+        running = enabled == true
+        local count = observeBag()
+        if not running then return end
+        local character = player.Character
+        local current = character and character:FindFirstChild("HumanoidRootPart")
+        local human = character and character:FindFirstChildOfClass("Humanoid")
+        if not count or not current or not human or human.Health <= 0
+            or player:GetAttribute("Alive") == false or values.stay_in_lobby then
+            if root then resetRoute() end
+            return
+        end
+        local folder = getContainer()
+        if current ~= root or folder ~= container then
+            resetRoute()
+            root, container = current, folder
+        end
+        if not folder then return end
+
+        local now = os.clock()
+        local rate = baseSpeed * math.clamp(tonumber(values.tween_speed) or 1, 0.5, 3)
+        if target then
+            if arrived then
+                -- A real touch starts the distance delay immediately. Allow for late contact on tween completion.
+                if not touched and now - arrived < 0.25 and target.Parent == folder then return end
+                ignored[target] = now + 2
+                lastPickup = arrived
+                cancelMove()
+            elseif target.Parent ~= folder or speed ~= rate or (target.Position - destination).Magnitude > 1 then
+                cancelMove()
+            else
+                return
+            end
+        end
+
+        local coin, distance = nearest(now)
+        if not coin then return end
+        if lastPickup and now - lastPickup < distance / 50 then return end
+        travel(coin, distance, rate)
+    end
+
+    local function cleanup()
+        stop()
+        if labelChanged then labelChanged:Disconnect() end
+        labelChanged, label = nil, nil
+    end
+    return update, cleanup, stop
+end
+
 local function mainLoop(values, clicks, elapsed)
     updateNavigation(values, clicks)
+    updateCoins(values)
     refreshRole()
     if clicks.kill_player or clicks.kill_role or clicks.kill_everyone then doAction(values, clicks) end
     if values.afk_mode and not afkView then
@@ -2501,6 +2711,7 @@ local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects = createLocalEffects()
     updateNavigation, clearNavigation = createNavigation()
+    updateCoins, clearCoins, stopCoins = createCoinTracker()
     runtime.Running = true
     loopThread = task.spawn(function()
         while runtime.Running do
@@ -2698,6 +2909,11 @@ local function syncEntry(entry)
     end
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if stopCoins and ((entry.id == "autofarm_process" and not value)
+        or (entry.id == "autofarm_mode" and value ~= "Tween to Coins")
+        or (entry.id == "stay_in_lobby" and value)) then
+        stopCoins()
+    end
     local field = pickerFields[entry.id]
     if field then runtime[field] = playerIds[value] end
     updateCaptions(entry.id)
