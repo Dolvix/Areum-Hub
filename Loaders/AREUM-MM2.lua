@@ -1617,15 +1617,17 @@ local function showPremiumPlan()
     frame(card, 28, 171, 454, 1, rgb(49, 53, 60))
 
     local perks = {
-        {"Death position", "Return to the spot where you last died this session."},
-        {"Stay in lobby", "Keep your character in the lobby between rounds."},
-        {"Custom window title", "Give your Areum window a name of your choice."},
+        {"Auto-Farm +", "Choose more farming methods and fine-tune your speed."},
+        {"Anti-Kick  ·  Planned", "Designed to reduce interruptions during long sessions."},
+        {"Trading+  ·  Planned", "Compare item values in a clearer trade view before accepting."},
     }
     for i, perk in ipairs(perks) do
         local y = 189 + (i - 1) * 62
         icon("77216915657818", 28, y + 3, 19)
         label(perk[1], 59, y, 427, 23, 17, white, true)
-        label(perk[2], 59, y + 23, 427, 22, 15, soft)
+        local detail = label(perk[2], 59, y + 23, 427, 22, 15, soft)
+        detail.TextScaled = true
+        make("UITextSizeConstraint", detail, {MinTextSize = 11, MaxTextSize = 15})
     end
     text(card, "Preview only. No Robux will be charged.", 20, 374, 470, 24, 14, soft)
 
@@ -2384,6 +2386,7 @@ local function createWindow(AreumUI)
         ToggleKey = Enum.KeyCode.LeftControl,
         Title = "Areum Hub",
         Theme = "Violet",
+        Premium = activePlan == "Premium",
         Size = Vector2.new(720, 470),
 
         Animations = true,
@@ -2511,7 +2514,7 @@ local function setting(tab, id, kind, options)
         parameters[id] = inactive
         entry.savedValue = options.Default
         tab:CreateButton({
-            Name = restricted and ("[Premium] " .. options.Name) or options.Name,
+            Name = options.Name,
             Callback = function()
                 if stopped then return end
                 if restricted then
@@ -2545,6 +2548,13 @@ end
 function runtime.Set(id, value)
     local entry = entries[id]
     if stopped or not entry then return false end
+    if id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
+        notifyPremium("Cosmo")
+        return false
+    end
+    if (id == "background" or id == "transparency") and Window:GetTheme() == "Cosmo" then
+        return false
+    end
     if entry.locked then
         if premiumLocked(id, entry.options.Name) then notifyPremium(entry.options.Name) end
         return false
@@ -2681,6 +2691,14 @@ local function applyConfig(config)
             -- Preserve saved preferences without granting access to locked controls.
             entry.savedValue = value
             continue
+        end
+        if entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
+            value = "Violet"
+            notifyPremium("Cosmo")
+        elseif entry.id == "background" and Window:GetTheme() == "Cosmo" then
+            value = ""
+        elseif entry.id == "transparency" and Window:GetTheme() == "Cosmo" then
+            value = math.round(Window.BackgroundTransparency * 100)
         end
         if pickerConfig[entry.id] then
             local userId = config[pickerConfig[entry.id]]
@@ -3683,9 +3701,24 @@ end
 local function buildAppearance(Appearance, AreumUI, Home, Status)
     Appearance:CreateSection("Theme")
 
-    local backgroundInput
+    local backgroundInput, transparency, restore, heading, cosmoNote
+    local function showBackgroundOptions()
+        local locked = Window:GetTheme() == "Cosmo"
+        if not backgroundInput or not restore then return end
+        backgroundInput.Parent.Visible = not locked
+        if transparency.Row then transparency.Row.Visible = not locked end
+        restore.Visible = not locked
+        heading.Visible = not locked
+        cosmoNote.Visible = locked
+    end
 
     setting(Appearance, "theme", "Dropdown", {
+        PremiumItems = {Cosmo = true},
+        CanSelect = function(name, silent)
+            if name ~= "Cosmo" or activePlan == "Premium" then return true end
+            if not silent then notifyPremium("Cosmo") end
+            return false
+        end,
         Name = "Theme",
         Items = Window:GetThemes(),
         Default = Window:GetTheme(),
@@ -3695,11 +3728,9 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
                 return
             end
 
-            -- The base library preserves custom artwork. This demo switches the full preset.
-            if hadOverride then
-                Window:ResetBackground()
-            end
-            backgroundInput.Text = ""
+            if hadOverride and name ~= "Cosmo" then Window:ResetBackground() end
+            if backgroundInput then backgroundInput.Text = "" end
+            showBackgroundOptions()
 
             Status.Text = libraryInfo(AreumUI)
         end
@@ -3713,7 +3744,9 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    Appearance:CreateSection("Background")
+    heading = Appearance:CreateSection("Background")
+    cosmoNote = Appearance:CreateSection("Cosmo uses a fixed starfield background.")
+    cosmoNote.Visible = false
 
     backgroundInput = setting(Appearance, "background", "TextBox", {
         Name = "Custom image",
@@ -3723,7 +3756,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    local transparency = setting(Appearance, "transparency", "Slider", {
+    transparency = setting(Appearance, "transparency", "Slider", {
         Name = "Background transparency",
         Min = 0,
         Max = 100,
@@ -3735,12 +3768,14 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
         end
     })
 
-    addButton(Appearance, "Restore theme background", function()
+    restore = addButton(Appearance, "Restore theme background", function()
+        if Window:GetTheme() == "Cosmo" then return end
         backgroundInput.Text = ""
         Window:ResetBackground()
         transparency:Set(65)
     end)
 
+    showBackgroundOptions()
     Appearance:CreateSection("Window and navigation")
 
     setting(Appearance, "title", "TextBox", {

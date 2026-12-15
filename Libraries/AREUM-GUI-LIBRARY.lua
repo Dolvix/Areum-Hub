@@ -4,7 +4,7 @@
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "415",
+    Version = "416",
     Themes = {},
     Icons = {},
 }
@@ -24,7 +24,7 @@ local center = Vector2.new(0.5, 0.5)
 
 local function theme(name, image, top, bottom, side, row, edge, accent)
     local themeData = {
-        Image = "rbxassetid://" .. image,
+        Image = image ~= "" and "rbxassetid://" .. image or "",
         Background = hex(top),
         Gradient = hex(bottom),
         Sidebar = hex(side),
@@ -43,6 +43,9 @@ local function theme(name, image, top, bottom, side, row, edge, accent)
     AreumUI.Themes[name] = themeData
 end
 
+theme("Cosmo", "", "000000", "000000", "0E0F12", "17191E", "373C44", "87F0D0")
+AreumUI.Themes.Cosmo.Text = hex("F6F8FA")
+AreumUI.Themes.Cosmo.TextMuted = hex("AEB5C0")
 theme("Violet", "14731252126", "241B38", "100F1B", "1C182A", "2C263C", "594975", "AC84FF")
 theme("Ocean", "9544622638", "142D47", "0B1423", "122437", "20364F", "385C80", "62C8FF")
 theme("Crimson", "92523071261344", "371823", "180E15", "2C151E", "42232F", "72394B", "FF788B")
@@ -239,7 +242,9 @@ end
 
 function Window:_styleSurface(object)
     rounded(object, 9)
-    object.BackgroundTransparency = 0.04
+    self:_bindColor(object, "BackgroundTransparency", function(data)
+        return data == AreumUI.Themes.Cosmo and 0.19 or 0.04
+    end)
     self:_addStroke(object)
     if not object:IsA("GuiButton") then
         self:_bindColor(object, "BackgroundColor3", "Row")
@@ -547,10 +552,54 @@ Window.CreateNotification = Window.Notify
 -- Theme selection
 -- ------------------------------------------------------------------------
 
+-- Cosmo draws its own backdrop. Its dots scale with the window and pause when hidden.
+function Window:_refreshCosmo()
+    if self.CosmoConnection then
+        self.CosmoConnection:Disconnect()
+        self.CosmoConnection = nil
+    end
+    if self.Destroyed or self.CurrentThemeName ~= "Cosmo" or not self.IsOpen or self.Collapsed then
+        if self.CosmoLayer then self.CosmoLayer:Destroy() end
+        self.CosmoLayer, self.CosmoDots = nil, nil
+        return
+    end
+    if not self.CosmoLayer then
+        self.CosmoLayer = create("Frame", self.MainFrame, {
+            Name = "CosmoDots", Size = fromScale(1, 1), ZIndex = 2, ClipsDescendants = true,
+        })
+        self.CosmoDots = {}
+        local rng = Random.new(1428)
+        for i = 1, 68 do
+            local x = ((i - 1) % 10 + rng:NextNumber(0.1, 0.9)) / 10
+            local y = (math.floor((i - 1) / 10) + rng:NextNumber(0.1, 0.9)) / 7
+            local size = rng:NextInteger(2, 4)
+            local dot = rounded(create("Frame", self.CosmoLayer, {
+                AnchorPoint = center, Position = fromScale(x, y), Size = fromOffset(size, size),
+                BackgroundColor3 = i % 5 == 0 and self.ThemeData.Accent or white,
+                BackgroundTransparency = rng:NextNumber(0.26, 0.72),
+            }), 4)
+            self.CosmoDots[i] = {object = dot, x = x, y = y, speed = rng:NextNumber(0.12, 0.26)}
+        end
+    end
+    if not self.Animations then return end
+    local elapsed, pending = 0, 0
+    self.CosmoConnection = game:GetService("RunService").PreRender:Connect(function(dt)
+        if not self.ScreenGui.Enabled then return end
+        pending += dt
+        if pending < 1 / 30 then return end
+        elapsed += math.min(0.1, pending)
+        pending = 0
+        for i, dot in ipairs(self.CosmoDots) do
+            local phase = elapsed * dot.speed + i
+            dot.object.Position = fromScale(dot.x + math.sin(phase) * 0.027, dot.y + math.cos(phase) * 0.045)
+        end
+    end)
+end
+
 function Window:GetThemes()
     local names = {}
     for name in pairs(AreumUI.Themes) do
-        table.insert(names, name)
+        if name ~= "Cosmo" or self.ShowPremiumThemes then table.insert(names, name) end
     end
     table.sort(names)
     return names
@@ -561,6 +610,7 @@ function Window:GetTheme()
 end
 
 function Window:UpdateBackground(value)
+    if self.CurrentThemeName == "Cosmo" then return false end
     self.CustomBackground = formatAssetId(value)
     local background = self.BgImage
     background.Image = self.CustomBackground ~= "" and self.CustomBackground or self.ThemeData.Image
@@ -573,12 +623,13 @@ function Window:ResetBackground()
 end
 
 function Window:SetBackgroundPreset(name)
-    if AreumUI.Themes[name] then
+    if name ~= "Cosmo" and AreumUI.Themes[name] then
         self:UpdateBackground(AreumUI.Themes[name].Image)
     end
 end
 
 function Window:SetBackgroundTransparency(value)
+    if self.CurrentThemeName == "Cosmo" then return false end
     self.BackgroundTransparency = math.clamp(tonumber(value) or 0.65, 0, 1)
     self:_tween(self.BgImage, "ImageTransparency", self.BackgroundTransparency, 0.12)
 end
@@ -588,7 +639,10 @@ function Window:SetTheme(name)
     if self.Destroyed or not themeData then
         return false
     end
+    if name == "Cosmo" and not self.Premium then return false end
     self.CurrentThemeName, self.ThemeData = name, themeData
+    self.BgImage.Visible = name ~= "Cosmo"
+    if name == "Cosmo" then self.CustomBackground = "" end
     self.BackgroundGradient.Color = ColorSequence.new(themeData.Background, themeData.Gradient)
     for object, map in pairs(self.colors) do
         if object.Parent then
@@ -601,6 +655,7 @@ function Window:SetTheme(name)
         self:ResetBackground()
     end
     self:_refreshSnow()
+    self:_refreshCosmo()
     return true
 end
 -- Reuse each flake until the window stops displaying the seasonal effect.
@@ -672,11 +727,13 @@ end
 function Window:SetSnowEnabled(on)
     self.SnowEnabled = on == true
     self:_refreshSnow()
+    self:_refreshCosmo()
 end
 
 function Window:SetAnimations(on)
     self.Animations = on == true
     self:_refreshSnow()
+    self:_refreshCosmo()
 end
 
 function Window:SetTitle(text)
@@ -836,6 +893,7 @@ function Window:SetVisible(on)
     end
     self.IsOpen = on
     self:_refreshSnow()
+    self:_refreshCosmo()
     self.MainFrame.Visible = true
     scaleWindow(self, on, function()
         self.MainFrame.Visible = self.IsOpen
@@ -864,6 +922,7 @@ function Window:SetCollapsed(on)
     self:_finishDrag()
     self.Collapsed = on
     self:_refreshSnow()
+    self:_refreshCosmo()
     local frame = self.MainFrame
     -- Keep the title bar in place as height changes around the center pivot.
     local area = self.Root.AbsoluteSize
@@ -944,7 +1003,11 @@ function AreumUI:CreateWindow(config)
         SnowCount = math.clamp(math.floor(tonumber(config.SnowCount) or 24), 1, 60),
         BackgroundTransparency = math.clamp(tonumber(config.BackgroundTransparency) or 0.65, 0, 1),
         ToggleKey = config.ToggleKey,
-        CurrentThemeName = AreumUI.Themes[config.Theme] and config.Theme or "Violet"
+        Premium = config.Premium == true,
+        ShowPremiumThemes = config.Premium ~= nil,
+        CustomBackground = "",
+        CurrentThemeName = AreumUI.Themes[config.Theme] and (config.Theme ~= "Cosmo" or config.Premium == true)
+            and config.Theme or "Violet"
     }, Window)
     if window.ToggleKey == nil then
         window.ToggleKey = Enum.KeyCode.LeftControl
@@ -999,6 +1062,7 @@ function AreumUI:CreateWindow(config)
         ScaleType = Enum.ScaleType.Crop,
         ZIndex = 2
     }), 13)
+    window.BgImage.Visible = window.CurrentThemeName ~= "Cosmo"
     window:UpdateBackground(config.CustomBackground)
     local bar = create("Frame", main, {
         Name = "Header",
@@ -1051,6 +1115,9 @@ function AreumUI:CreateWindow(config)
     }), 10)
     window.Sidebar = side
     window:_bindColor(side, "BackgroundColor3", "Sidebar")
+    window:_bindColor(side, "BackgroundTransparency", function(data)
+        return data == AreumUI.Themes.Cosmo and 0.16 or 0.07
+    end)
     local tabs = scroll(window, side)
     tabs.Position = fromOffset(7, 7)
     tabs.Size = udim2(1, -14, 1, -14)
@@ -1229,15 +1296,44 @@ function Tab:CreateSection(title)
     return text
 end
 
+-- Keep stars outside the text so roles, truncation and stored values stay independent.
+local function starAfter(label, alignRight)
+    local star = icon(label, "Star", 16, hex("FFDA83"))
+    star.Name = "PremiumStar"
+    local function place()
+        if alignRight then
+            star.Position = udim2(1, 12, 0.5, 0)
+        else
+            star.Position = udim2(0, math.min(label.TextBounds.X, label.AbsoluteSize.X) + 12, 0.5, 0)
+        end
+    end
+    label:GetPropertyChangedSignal("TextBounds"):Connect(place)
+    label:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+    place()
+    return star
+end
+
+function Window:_option(parent, caption, position, size)
+    if not caption:find("⭐", 1, true) then return self:_label(parent, caption, position, size) end
+    local label = self:_label(parent, caption:gsub("%s*⭐", ""), position, size - fromOffset(22, 0))
+    starAfter(label)
+    return label
+end
+
 function Tab:CreateInfoBox(options)
     options = options or {}
     local row = self:_row(0)
     row.AutomaticSize = Enum.AutomaticSize.Y
     pad(row, 15, 12)
     list(row, 6)
-    local heading = self.Window:_label(row, options.Name or "Info", fromOffset(0, 0), udim2(1, 0, 0, 20))
+    local heading = self.Window:_option(row, options.Name or "Info", fromOffset(0, 0), udim2(1, 0, 0, 20))
     heading.Font = Enum.Font.GothamBold
-    local body = self.Window:_label(row, options.Text or "", fromOffset(0, 0), udim2(1, 0, 0, 0), "TextMuted")
+    local description = tostring(options.Text or "")
+    if description:find("⭐", 1, true) then
+        starAfter(heading)
+        description = description:gsub("[ \t]*⭐", "")
+    end
+    local body = self.Window:_label(row, description, fromOffset(0, 0), udim2(1, 0, 0, 0), "TextMuted")
     body.LayoutOrder, body.TextSize = 1, 13
     body.TextTruncate = Enum.TextTruncate.None
     body.TextWrapped = true
@@ -1251,7 +1347,7 @@ end
 function Tab:CreateButton(options)
     options = options or {}
     local button = self:_row(48, true)
-    self.Window:_label(button, options.Name or "Button", fromOffset(15, 0), udim2(1, -55, 1, 0))
+    self.Window:_option(button, options.Name or "Button", fromOffset(15, 0), udim2(1, -55, 1, 0))
     local arrow = icon(button, "Expand", 16, white)
     arrow.Rotation = -90
     arrow.Position = udim2(1, -23, 0.5, 0)
@@ -1301,7 +1397,7 @@ end
 function Tab:CreateToggle(options)
     options = options or {}
     local window, button, state = self.Window, self:_row(50, true), options.Default == true
-    window:_label(button, options.Name or "Toggle", fromOffset(15, 0), udim2(1, -90, 1, 0))
+    window:_option(button, options.Name or "Toggle", fromOffset(15, 0), udim2(1, -90, 1, 0))
     local track = rounded(create("Frame", button, {
         Position = udim2(1, -60, 0.5, -12),
         Size = fromOffset(45, 24),
@@ -1356,7 +1452,7 @@ end
 function Tab:CreateTextBox(options)
     options = options or {}
     local window, row = self.Window, self:_row(58)
-    window:_label(row, options.Name or "Text", fromOffset(15, 0), udim2(0.43, -18, 1, 0))
+    window:_option(row, options.Name or "Text", fromOffset(15, 0), udim2(0.43, -18, 1, 0))
     local box = rounded(create("TextBox", row, {
         Size = udim2(0.56, -12, 0, 36),
         Position = udim2(0.44, 0, 0.5, -18),
@@ -1402,7 +1498,7 @@ function Tab:CreateSlider(options)
     if step <= 0 then
         step = 1
     end
-    window:_label(row, options.Name or "Slider", fromOffset(15, 0), udim2(0.7, -15, 0, 38))
+    window:_option(row, options.Name or "Slider", fromOffset(15, 0), udim2(0.7, -15, 0, 38))
     local valueLabel = window:_label(row, "", fromScale(0.7, 0), udim2(0.3, -15, 0, 38), "Light")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
     local hit = create("TextButton", row, {
@@ -1428,7 +1524,7 @@ function Tab:CreateSlider(options)
         BackgroundColor3 = white,
         BackgroundTransparency = 0
     }), 20)
-    local control, current = {}, nil
+    local control, current = {Row = row}, nil
 
     function control:Get()
         return current
@@ -1496,9 +1592,17 @@ function Tab:CreateDropdown(options)
     local head = create("TextButton", row, {
         Size = udim2(1, 0, 0, 54)
     })
-    window:_label(head, options.Name or "Dropdown", fromOffset(15, 0), udim2(0.48, -16, 1, 0))
+    window:_option(head, options.Name or "Dropdown", fromOffset(15, 0), udim2(0.48, -16, 1, 0))
     local badge = window:_label(head, "", fromScale(0.48, 0), udim2(0.52, -42, 1, 0), "Light")
     badge.TextXAlignment = Enum.TextXAlignment.Right
+    local badgeStar = options.PremiumItems and starAfter(badge, true)
+    local function showValue(value)
+        badge.Text = tostring(value or "Select")
+        if badgeStar then
+            badgeStar.Visible = options.PremiumItems[value] == true
+            badge.Size = udim2(0.52, badgeStar.Visible and -64 or -42, 1, 0)
+        end
+    end
     local arrow = icon(head, "Expand", 15, white)
     arrow.Position = udim2(1, -22, 0.5, 0)
     local panel = scroll(window, row)
@@ -1529,9 +1633,10 @@ function Tab:CreateDropdown(options)
         if value == nil or not table.find(items, value) then
             return
         end
+        if options.CanSelect and not options.CanSelect(value, silent) then return end
         local old = selected
         selected = value
-        badge.Text = tostring(value)
+        showValue(value)
         if buttons[old] then
             window:_tween(buttons[old], "BackgroundTransparency", 1, 0.14)
         end
@@ -1557,6 +1662,7 @@ function Tab:CreateDropdown(options)
                 }))
                 buttons[value] = button
                 pad(button, 12, 0)
+                if options.PremiumItems and options.PremiumItems[value] then starAfter(button) end
                 window:_bindColor(button, "BackgroundColor3", "Accent")
                 window:_bindColor(button, "TextColor3", "Text")
                 button.Activated:Connect(function()
@@ -1568,7 +1674,7 @@ function Tab:CreateDropdown(options)
         if not buttons[selected] then
             selected = items[1]
         end
-        badge.Text = tostring(selected or "Select")
+        showValue(selected)
         if buttons[selected] then
             buttons[selected].BackgroundTransparency = 0.7
         end
@@ -1614,6 +1720,7 @@ function Window:Destroy(fromGui)
         self.IsOpen = false
         self:_finishDrag()
         self:_refreshSnow()
+        self:_refreshCosmo()
         self.MainFrame.Interactable = false
         if self.MobileButton then self.MobileButton.Visible = false end
         scaleWindow(self, false, function()
@@ -1629,6 +1736,7 @@ function Window:Destroy(fromGui)
     table.clear(self.notices)
     table.clear(self.waiting)
     self:_refreshSnow()
+    self:_refreshCosmo()
     for _, connection in ipairs(self.Connections) do
         connection:Disconnect()
     end
