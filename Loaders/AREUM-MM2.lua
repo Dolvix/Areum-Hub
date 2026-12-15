@@ -1422,13 +1422,13 @@ local function styleOptions(tab)
     end
 end
 
-local function createAfkView()
+local function createDashboard(name, isLeaving)
     local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
     local white, soft = rgb(246, 248, 250), rgb(174, 181, 192)
     local mint, lilac = rgb(135, 240, 208), rgb(198, 187, 255)
     local ink, tile = rgb(14, 15, 18), rgb(30, 32, 38)
     local gui = make("ScreenGui", Window.ScreenGui.Parent, {
-        Name = "AreumAFK", ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
+        Name = name, ResetOnSpawn = false, ScreenInsets = Enum.ScreenInsets.None,
         DisplayOrder = Window.ScreenGui.DisplayOrder + 10, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     local bg = make("Frame", gui, {
@@ -1452,7 +1452,6 @@ local function createAfkView()
             TextColor3 = color, BackgroundTransparency = 1, TextTruncate = Enum.TextTruncate.AtEnd,
         })
     end
-    local leaving = false
     local function button(parent, caption, x, y, w, h, color, bgColor, callback)
         local b = round(make("TextButton", parent, {
             Position = offset(x, y), Size = offset(w, h), BackgroundColor3 = bgColor,
@@ -1460,7 +1459,7 @@ local function createAfkView()
             BorderSizePixel = 0,
         }), 13)
         b.Activated:Connect(function()
-            if stopped or leaving then return end
+            if stopped or isLeaving() then return end
             playClick()
             callback()
         end)
@@ -1565,7 +1564,131 @@ local function createAfkView()
             if render then render:Disconnect() end
         end
     end
-    local clearBackdrop = createBackdrop()
+    return gui, bg, round, frame, text, button, createBackdrop()
+end
+
+-- Purchase integration point. Keep the preview independent of plan and key data.
+local function buyPremiumPlan()
+end
+
+local premiumView
+local function showPremiumPlan()
+    if activePlan ~= "Free" or stopped or premiumView or afkView or Window.ConfirmingUnload then return end
+    local closing, disposed = false, false
+    local gui, bg, round, frame, text, button, clearBackdrop = createDashboard("AreumPremium", function()
+        return closing or disposed
+    end)
+    local rgb = Color3.fromRGB
+    local white, soft = rgb(246, 248, 250), rgb(178, 185, 196)
+    local mint, ink = rgb(135, 240, 208), rgb(14, 15, 18)
+    local center = UDim2.fromScale(0.5, 0.5)
+    local card = round(make("CanvasGroup", bg, {
+        Name = "PremiumOffer", AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = px(510, 482), Position = UDim2.fromScale(0.5, 0.54),
+        BackgroundColor3 = ink, BorderSizePixel = 0, GroupTransparency = 1, ZIndex = 5,
+    }), 22)
+    make("UIStroke", card, {Color = white, Transparency = 0.8, Thickness = 1})
+    local fit = make("UIScale", card, {})
+    local function layout()
+        local size = bg.AbsoluteSize
+        fit.Scale = math.clamp(math.min((size.X - 30) / 510, (size.Y - 30) / 482), 0.1, 1.18)
+    end
+    bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+    layout()
+
+    local function icon(id, x, y, size)
+        make("ImageLabel", card, {
+            BackgroundTransparency = 1, Image = "rbxassetid://" .. id,
+            ImageColor3 = mint, Position = px(x, y), Size = px(size, size),
+        })
+    end
+    local function label(caption, x, y, width, height, size, color, bold)
+        local line = text(card, caption, x, y, width, height, size, color,
+            bold and Enum.Font.GothamBold or Enum.Font.GothamMedium)
+        line.TextXAlignment = Enum.TextXAlignment.Left
+        return line
+    end
+
+    icon("138880939782808", 28, 27, 21)
+    label("A R E U M   /   P R E M I U M", 59, 24, 330, 27, 13, mint, true)
+    label("Lifetime access", 28, 63, 454, 48, 36, white, true)
+    label("99 Robux", 28, 116, 145, 34, 26, mint, true)
+    label("One payment. No renewals.", 178, 116, 304, 34, 16, soft)
+    frame(card, 28, 171, 454, 1, rgb(49, 53, 60))
+
+    local perks = {
+        {"Death position", "Return to the spot where you last died this session."},
+        {"Stay in lobby", "Keep your character in the lobby between rounds."},
+        {"Custom window title", "Give your Areum window a name of your choice."},
+    }
+    for i, perk in ipairs(perks) do
+        local y = 189 + (i - 1) * 62
+        icon("77216915657818", 28, y + 3, 19)
+        label(perk[1], 59, y, 427, 23, 17, white, true)
+        label(perk[2], 59, y + 23, 427, 22, 15, soft)
+    end
+    text(card, "Preview only. No Robux will be charged.", 20, 374, 470, 24, 14, soft)
+
+    local view = {}
+    premiumView = view
+    local wasEnabled = Window.ScreenGui.Enabled
+    function view.destroy()
+        if disposed then return end
+        disposed = true
+        clearBackdrop()
+        gui:Destroy()
+        premiumView = nil
+        if not stopped and not Window.Destroyed then Window.ScreenGui.Enabled = wasEnabled end
+    end
+
+    local function close(buy)
+        if closing or disposed then return end
+        closing = true
+        local function finish()
+            if disposed then return end
+            view.destroy()
+            if buy and not stopped then
+                buyPremiumPlan()
+                Window:Notify({
+                    Title = "Buy link copied (preview)",
+                    Description = "No live purchase link is configured. Your clipboard is unchanged.",
+                    Icon = "Info", Duration = 5,
+                })
+            end
+        end
+        if not Window.Animations then finish() return end
+        Window.ScreenGui.Enabled = wasEnabled
+        animate(bg, 0.26, {BackgroundTransparency = 1})
+        local exit = animate(card, 0.26, {GroupTransparency = 1, Position = UDim2.fromScale(0.5, 0.54)})
+        exit.Completed:Once(finish)
+    end
+
+    button(card, "Cancel", 28, 406, 134, 52, white, rgb(35, 38, 45), function() close(false) end)
+    button(card, "Buy Premium  ·  99 Robux", 174, 406, 308, 52, ink, mint, function() close(true) end)
+    if Window.Animations then
+        local opening = animate(bg, 0.32, {BackgroundTransparency = 0})
+        opening.Completed:Once(function(state)
+            if not disposed and not closing and state == Enum.PlaybackState.Completed then
+                Window.ScreenGui.Enabled = false
+            end
+        end)
+        animate(card, 0.38, {GroupTransparency = 0, Position = center})
+    else
+        Window.ScreenGui.Enabled = false
+        bg.BackgroundTransparency, card.GroupTransparency, card.Position = 0, 0, center
+    end
+end
+
+
+local function createAfkView()
+    local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
+    local white, soft = rgb(246, 248, 250), rgb(174, 181, 192)
+    local mint, lilac = rgb(135, 240, 208), rgb(198, 187, 255)
+    local ink, tile = rgb(14, 15, 18), rgb(30, 32, 38)
+    local leaving = false
+    local gui, bg, round, frame, text, button, clearBackdrop = createDashboard("AreumAFK", function()
+        return leaving
+    end)
     local function outline(object, color, transparency)
         return make("UIStroke", object, {
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -1740,6 +1863,7 @@ local function stopSession()
     if stopped then return end
     stopped = true
     runtime.Running = false
+    if premiumView then premiumView.destroy() end
     if clearNavigation then
         clearNavigation()
         updateNavigation, clearNavigation = nil, nil
@@ -2159,7 +2283,10 @@ local function mainLoop(values, clicks, elapsed)
     updateNavigation(values, clicks)
     refreshRole()
     if clicks.kill_player or clicks.kill_role or clicks.kill_everyone then doAction(values, clicks) end
-    if values.afk_mode and not afkView then afkView = createAfkView() end
+    if values.afk_mode and not afkView then
+        if premiumView then premiumView.destroy() end
+        afkView = createAfkView()
+    end
     if afkView then afkView.update(values.afk_mode == true) end
     updateEffects(values)
 end
@@ -3017,6 +3144,10 @@ local function buildHome(Home, AreumUI)
         Text = "Welcome to Areum Hub. "
             .. "Use the tabs to configure your MM2 interface test."
     })
+
+    if activePlan == "Free" then
+        addPrimaryButton(Home, "Buy Premium Plan", showPremiumPlan, Color3.fromRGB(135, 240, 208))
+    end
 
     local Status = Home:CreateInfoBox({
         Name = "Loader Info",
