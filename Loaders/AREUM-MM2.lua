@@ -1869,6 +1869,17 @@ local function showPremiumPlan()
 end
 
 
+-- One catalog drives both the dropdown and the AFK dashboard.
+local farmModes = {"Teleport to Coins", "Tween to Coins", "Hidden Tween to Coins"}
+local premiumModes = {
+    ["Tween to Coins"] = true,
+    ["Hidden Tween to Coins"] = true,
+}
+
+local function modeLocked(mode)
+    return premiumModes[mode] == true and activePlan ~= "Premium"
+end
+
 local function createAfkView()
     local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
     local white, soft = rgb(246, 248, 250), rgb(174, 181, 192)
@@ -1930,24 +1941,28 @@ local function createAfkView()
     end)
     local hint = text(controls, "Autofarm strategy", 12, 76, 496, 34, 15, soft)
     local choices, borders = {}, {}
-    for row, id in ipairs({"autofarm_mode", "autofarm_mode_premium"}) do
-        local entry = entries[id]
-        local y = 114 + (row - 1) * 60
-        text(controls, row == 1 and "FREE" or "PREMIUM", 8, y, 84, 50, 13, lilac, Enum.Font.GothamBold)
-        for column, option in ipairs(entry.options.Items) do
-            local choice = button(controls, option, 94 + (column - 1) * 208, y, 202, 50, white, tile, function()
-                if entry.locked then
-                    hint.Text, hint.TextColor3 = "Premium required for this strategy.", rgb(255, 160, 177)
-                    return
-                end
-                hint.Text, hint.TextColor3 = "Autofarm strategy", soft
-                runtime.Set(id, option)
-            end)
-            choice.TextSize = 15
-            if entry.locked then choice.TextColor3 = rgb(154, 158, 168) end
-            borders[option] = outline(choice, mint, 1)
-            choices[option] = choice
+    for row, option in ipairs(farmModes) do
+        local y = 110 + (row - 1) * 42
+        local choice = button(controls, option, 16, y, 488, 36, white, tile, function()
+            if modeLocked(option) then
+                hint.Text, hint.TextColor3 = "Premium required for this strategy.", rgb(255, 160, 177)
+                return
+            end
+            hint.Text, hint.TextColor3 = "Autofarm strategy", soft
+            runtime.Set("autofarm_mode", option)
+        end)
+        choice.TextSize = 15
+        if premiumModes[option] then
+            make("ImageLabel", choice, {
+                Name = "PremiumStar", Image = "rbxassetid://138880939782808",
+                BackgroundTransparency = 1, ImageColor3 = Color3.new(1, 1, 1),
+                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0),
+                Size = offset(16, 16),
+            })
         end
+        if modeLocked(option) then choice.TextColor3 = rgb(154, 158, 168) end
+        borders[option] = outline(choice, mint, 1)
+        choices[option] = choice
     end
     local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, white, rgb(22, 23, 27), function()
         runtime.Set("afk_mode", false)
@@ -2505,7 +2520,6 @@ end
 -- Stable IDs keep a renamed control locked even if its star is removed.
 -- New starred controls also default to Premium.
 local premiumIds = {
-    autofarm_mode_premium = true,
     tween_speed = true,
     fling_murder_on_finish = true,
     shoot_murder_on_finish = true,
@@ -2682,11 +2696,7 @@ local function syncEntry(entry)
     else
         value = entry.control:Get()
     end
-    if entry.id == "autofarm_mode" or entry.id == "autofarm_mode_premium" then
-        if not parameters.autofarm_strategy or (parameters[entry.id] and parameters[entry.id] ~= value) then
-            parameters.autofarm_strategy = value
-        end
-    end
+    if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
     local field = pickerFields[entry.id]
     if field then runtime[field] = playerIds[value] end
@@ -2747,6 +2757,10 @@ end
 function runtime.Set(id, value)
     local entry = entries[id]
     if stopped or not entry then return false end
+    if id == "autofarm_mode" and modeLocked(value) then
+        notifyPremium(value)
+        return false
+    end
     if id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
         notifyPremium("Monochrome")
         return false
@@ -2773,9 +2787,6 @@ function runtime.Set(id, value)
         if kind == "Toggle" and type(value) ~= "boolean" then return false end
         if kind == "Slider" and (type(value) ~= "number" or value ~= value) then return false end
         entry.control:Set(value)
-        if id == "autofarm_mode" or id == "autofarm_mode_premium" then
-            parameters.autofarm_strategy = entry.control:Get()
-        end
     end
     syncEntry(entry)
     return true
@@ -2827,7 +2838,6 @@ local function captureConfig()
     return {
         schema = 1,
         values = values,
-        activeStrategy = parameters.autofarm_strategy,
         clockOverride = originalClock ~= nil,
         selectedUserId = runtime.SelectedUserId,
         teleportUserId = runtime.TeleportUserId,
@@ -2840,6 +2850,11 @@ end
 -- Validate the entire record before changing a single control.
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
+    -- Older profiles used two dropdowns and recorded the active one separately.
+    local previous = config.activeStrategy or config.values.autofarm_mode
+    config.values.autofarm_mode = table.find(farmModes, previous) and previous or farmModes[1]
+    config.activeStrategy = nil
+    config.values.autofarm_mode_premium = nil
     -- Existing profiles may predate the Teleports tab.
     for id in pairs(navigationSettings) do
         if config.values[id] == nil then config.values[id] = entries[id].options.Default end
@@ -2906,7 +2921,10 @@ local function applyConfig(config)
             entry.savedValue = value
             continue
         end
-        if entry.id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
+        if entry.id == "autofarm_mode" and modeLocked(value) then
+            notifyPremium(value)
+            value = farmModes[1]
+        elseif entry.id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
             value = "None"
         elseif entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
             value = "Violet"
@@ -2936,10 +2954,6 @@ local function applyConfig(config)
         else
             syncEntry(entry)
         end
-    end
-    parameters.autofarm_strategy = parameters.autofarm_mode
-    if activePlan == "Premium" and config.activeStrategy == parameters.autofarm_mode_premium then
-        parameters.autofarm_strategy = parameters.autofarm_mode_premium
     end
     if not parameters.skychanger then
         restoreSky()
@@ -3297,10 +3311,7 @@ local function buildConfigManager(tab)
                         control[method] = function(self, ...)
                             local before = self:Get()
                             original(self, ...)
-                            local switching = method == "Set" and (entry.id == "autofarm_mode"
-                                or entry.id == "autofarm_mode_premium") and parameters.autofarm_strategy ~= self:Get()
-                            if switching then parameters.autofarm_strategy = self:Get() end
-                            if before ~= self:Get() or switching then
+                            if before ~= self:Get() then
                                 syncEntry(entry)
                                 changed()
                             end
@@ -3468,22 +3479,14 @@ local function buildAutofarm(Autofarm)
 
     setting(Autofarm, "autofarm_mode", "Dropdown", {
         Name = "Autofarm Mode",
-        Items = {
-            "Walk to Coins",
-            "Teleport to Coins"
-        },
-
-        Default = "Teleport to Coins",
-    })
-
-    setting(Autofarm, "autofarm_mode_premium", "Dropdown", {
-        Name = "Autofarm Mode Plus ⭐",
-        Items = {
-            "Tween to Coins",
-            "Hidden Tween to Coins",
-        },
-
-        Default = "Hidden Tween to Coins",
+        Items = farmModes,
+        Default = farmModes[1],
+        PremiumItems = premiumModes,
+        CanSelect = function(mode, silent)
+            if not modeLocked(mode) then return true end
+            if not silent then notifyPremium(mode) end
+            return false
+        end,
     })
 
     Autofarm:CreateInfoBox({
