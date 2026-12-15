@@ -2083,15 +2083,18 @@ end
 -- New starred controls also default to Premium.
 local premiumIds = {
     autofarm_mode_premium = true,
+    tween_speed = true,
     fling_murder_on_finish = true,
     shoot_murder_on_finish = true,
     kill_all_on_finish = true,
-    auto_collect_gun = true,
+    fling_everyone = true,
     gun_trap = true,
     gun_trap_range = true,
     anti_kick = true,
     safe_noclip = true,
     tp_death_pos = true,
+    stay_in_lobby = true,
+    title = true,
 }
 
 local function premiumLocked(id, title)
@@ -2959,7 +2962,7 @@ local function buildAutofarm(Autofarm)
     })
 
     setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
-        Name = "Autofarm Event Currency 🔴",
+        Name = "Autofarm Event Currency [DISABLED]",
         Default = false,
     })
 
@@ -2971,7 +2974,7 @@ local function buildAutofarm(Autofarm)
         Name = "Farm Coin Amount",
         Min = 2,
         Max = maxCoins,
-        Default = 40,
+        Default = maxCoins,
         Step = 1,
         Suffix = " Coins",
     })
@@ -3011,7 +3014,7 @@ local function buildAutofarm(Autofarm)
     })
 
     setting(Autofarm, "tween_speed", "Slider", {
-        Name = "Tween Speed",
+        Name = "Tween Speed ⭐",
         Min = 0.5,
         Max = 3,
         Default = 1,
@@ -3096,7 +3099,7 @@ local function buildGeneral(General)
 
     actionButton(General, "kill_player", "Kill Player [MURDERER-ONLY]")
 
-    actionButton(General, "shoot_player", "Shoot Player [SHERIFF-ONLY]")
+    actionButton(General, "shoot_player", "Silent Shoot Player [SHERIFF-ONLY]")
 
     setting(General, "spawnkill_player", "Toggle", {
         Name = "Spawnkill Player",
@@ -3105,7 +3108,7 @@ local function buildGeneral(General)
 
     General:CreateSection("Game Methods | All Players")
 
-    actionButton(General, "fling_everyone", "Fling Everyone")
+    actionButton(General, "fling_everyone", "Fling Everyone ⭐")
 
     General:CreateSection("Game Methods | Roles")
 
@@ -3137,7 +3140,7 @@ local function buildGeneral(General)
     })
 
     setting(General, "auto_collect_gun", "Toggle", {
-        Name = "Auto Collect Gun ⭐",
+        Name = "Auto Collect Gun",
         Default = false,
     })
 
@@ -3375,7 +3378,7 @@ local function buildVisuals(Visuals)
     Visuals:CreateSection("Visuals | In-Game UI")
 
     visual(Visuals, "death_screen", "Toggle", {
-        Name = "Death Screen Hidden",
+        Name = "Disable Death Screen",
         Default = false,
     })
     
@@ -3401,7 +3404,7 @@ local function buildTeleportsTab(Teleports)
     actionButton(Teleports, "tp_death_pos", "Teleport To Death Position ⭐")
 
     setting(Teleports, "stay_in_lobby", "Toggle", {
-        Name = "Stay In Lobby",
+        Name = "Stay In Lobby ⭐",
         Default = false,
     })
 
@@ -3505,7 +3508,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
     Appearance:CreateSection("Window and navigation")
 
     setting(Appearance, "title", "TextBox", {
-        Name = "Window title",
+        Name = "Window title ⭐",
         Default = Window.TitleText,
         Placeholder = "Enter title...",
         Callback = function(text)
