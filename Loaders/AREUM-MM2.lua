@@ -1973,6 +1973,19 @@ local function createAfkView()
     local gui, bg, round, frame, text, button, clearBackdrop = createDashboard("AreumAFK", function()
         return leaving
     end)
+    local renderingPaused = false
+    local function pauseRendering(pause)
+        if renderingPaused == pause then return end
+        local ok, err = pcall(function()
+            game:GetService("RunService"):Set3dRenderingEnabled(not pause)
+        end)
+        if ok then
+            renderingPaused = pause
+        else
+            warn("[Areum] Could not change 3D rendering: " .. tostring(err))
+        end
+    end
+    gui.Destroying:Connect(function() pauseRendering(false) end)
     local function outline(object, color, transparency)
         return make("UIStroke", object, {
             ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -2106,12 +2119,14 @@ local function createAfkView()
         revision += 1
         local token = revision
         leaving = not open
+        if leaving then pauseRendering(false) end
         local duration = Window.Animations == false and 0 or (open and 0.42 or 0.32)
         if leaving then Window.ScreenGui.Enabled = true end
         local function finish()
             if stopped or token ~= revision then return end
             if open then
                 Window.ScreenGui.Enabled = false
+                pauseRendering(true)
             else
                 view.destroy()
                 afkView = nil
@@ -2134,6 +2149,7 @@ local function createAfkView()
     end
     function view.destroy()
         revision += 1
+        pauseRendering(false)
         clearBackdrop()
         if ticker then ticker:Cancel() end
         gui:Destroy()
@@ -3087,7 +3103,29 @@ local function createRejoinCheck()
     end
 end
 
+local nextIdleClick, idleWarning
+local function updateIdleClick(enabled)
+    if not enabled then
+        nextIdleClick, idleWarning = nil, false
+        return
+    end
+    local now = os.clock()
+    if not nextIdleClick then nextIdleClick = now + 540 end
+    if now < nextIdleClick then return end
+    nextIdleClick = now + 540
+    local ok = pcall(function()
+        local user = game:GetService("VirtualUser")
+        user:CaptureController()
+        user:ClickButton2(Vector2.new())
+    end)
+    if not ok and not idleWarning then
+        idleWarning = true
+        Window:Notify({Title = "Anti-idle unavailable", Description = "Virtual input failed. Move or click manually to stay connected.", Icon = "Info"})
+    end
+end
+
 local function mainLoop(values, clicks, elapsed)
+    updateIdleClick(values.afk_mode)
     updateNavigation(values, clicks)
     updateCoins(values)
     refreshRole()
@@ -3367,6 +3405,7 @@ local function syncEntry(entry)
     local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if entry.id == "afk_mode" and not value then updateIdleClick(false) end
     if entry.id == "autofarm_process" and runtime.Running then
         syncSessionStats(value, true)
     end
