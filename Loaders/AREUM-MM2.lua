@@ -1422,52 +1422,6 @@ local function styleOptions(tab)
     end
 end
 
--- These IDs identify pre-supplied Sound objects. No remote asset lookup.
-local afkTracks = {
-    {id = "1848354536", name = "Relaxed Scene"},
-    {id = "139132289200391", name = "Tender Static: warm Rhodes and upright bass"},
-    {id = "1845341094", name = "Chill jazz"},
-    {id = "111557295232821", name = "Not Breakcore"},
-    {id = "125537274104795", name = "Breakcore Attempt"},
-}
-local mediaPrefs = {index = 1, volume = 0.35}
-
--- Only index Sound instances supplied in the experience's music folder.
-local function indexMusic()
-    local storage = game:GetService("ReplicatedStorage")
-    local sources, presets = {}, {}
-    local container
-    for _, folder in ipairs(storage:GetChildren()) do
-        if folder.Name == "AreumMusic" and folder:IsA("Folder") then
-            container = container or folder
-            for _, source in ipairs(folder:GetDescendants()) do
-                if source:IsA("Sound") then
-                    local preset = source:GetAttribute("AreumTrackId")
-                    if preset then presets[preset] = true end
-                    local id = source.SoundId:match("%d+$")
-                    if id and source.Archivable then sources[id] = source end
-                end
-            end
-        end
-    end
-    container = container or make("Folder", storage, {Name = "AreumMusic"})
-    -- Store playlist metadata separately from playable, supplied audio.
-    for _, track in ipairs(afkTracks) do
-        if not sources[track.id] and not presets[track.id] then
-            local slot = Instance.new("Sound")
-            slot.Name = track.name
-            slot:SetAttribute("AreumTrackId", track.id)
-            slot.Parent = container
-        end
-    end
-    return sources
-end
-
-local function clockText(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
 local function createAfkView()
     local rgb, offset, scale = Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
     local white, soft = rgb(248, 247, 255), rgb(191, 186, 218)
@@ -1548,8 +1502,8 @@ local function createAfkView()
     })
     local fit = make("UIScale", body, {Scale = 1})
     local intro = frame(body, 0, 0, 520, 132)
-    text(intro, "A R E U M    /    " .. activePlan:upper(), 0, 0, 520, 35, 13, soft)
-    local title = text(intro, "", 0, 35, 520, 57, 44, white, Enum.Font.GothamBlack)
+    text(intro, "A R E U M    /    " .. activePlan:upper(), 0, 0, 520, 22, 13, soft)
+    local title = text(intro, "", 0, 23, 520, 64, 46, white, Enum.Font.GothamBlack)
     local strip = frame(intro, 0, 95, 520, 35, rgb(60, 49, 94))
     strip.ClipsDescendants = true
     local track = frame(strip, -150, 0, 750, 35)
@@ -1595,217 +1549,6 @@ local function createAfkView()
     end)
     leave.TextSize = 21
 
-    -- The player and farming controls share a panel so both layouts fit on mobile.
-    local function buildMediaPanel()
-        local input = game:GetService("UserInputService")
-        local panel = round(frame(body, 0, 0, 520, 244, ink), 20)
-        panel.Visible = false
-        local switch
-        switch = button(intro, "Music", 402, 0, 116, 35, lilac, tile, function()
-            panel.Visible = not panel.Visible
-            controls.Visible = not panel.Visible
-            switch.Text = panel.Visible and "Controls" or "Music"
-        end)
-        local status = text(panel, "", 18, 8, 484, 19, 13, mint)
-        local titleLabel = text(panel, "", 12, 27, 496, 29, 18, white, Enum.Font.GothamBold)
-        titleLabel.TextScaled = true
-        make("UITextSizeConstraint", titleLabel, {MinTextSize = 12, MaxTextSize = 18})
-        local now = text(panel, "0:00", 8, 58, 60, 32, 14, soft)
-        local length = text(panel, "0:00", 452, 58, 60, 32, 14, soft)
-        local sound, ended, started, paused, playButton
-        local closed = false
-        local dragging, pointer
-        local function slider(x, y, width, tint, changed)
-            local hit = make("TextButton", panel, {
-                Position = offset(x, y), Size = offset(width, 36), Text = "",
-                AutoButtonColor = false, BackgroundTransparency = 1,
-            })
-            local rail = round(frame(hit, 0, 15, width, 6, tile), 3)
-            local fill = round(frame(rail, 0, 0, 0, 6, tint), 3)
-            local knob = round(frame(rail, 0, 3, 14, 14, white), 7)
-            knob.AnchorPoint = Vector2.new(0.5, 0.5)
-            local last
-            local function show(fraction)
-                fraction = math.clamp(fraction, 0, 1)
-                if fraction == last then return end
-                last = fraction
-                fill.Size = scale(fraction, 1)
-                knob.Position = scale(fraction, 0.5)
-            end
-            local function move(px)
-                local value = math.clamp((px - rail.AbsolutePosition.X) / math.max(rail.AbsoluteSize.X, 1), 0, 1)
-                if changed(value) then show(value) end
-            end
-            hit.InputBegan:Connect(function(event)
-                if event.UserInputType == Enum.UserInputType.MouseButton1 or event.UserInputType == Enum.UserInputType.Touch then
-                    dragging, pointer = move, event
-                    move(event.Position.X)
-                end
-            end)
-            return show
-        end
-        local moved = input.InputChanged:Connect(function(event)
-            if dragging and (event == pointer or (pointer.UserInputType == Enum.UserInputType.MouseButton1
-                and event.UserInputType == Enum.UserInputType.MouseMovement)) then
-                dragging(event.Position.X)
-            end
-        end)
-        local released = input.InputEnded:Connect(function(event)
-            if event == pointer or event.UserInputType == Enum.UserInputType.MouseButton1 then
-                dragging, pointer = nil, nil
-            end
-        end)
-
-        local seek = slider(74, 56, 372, mint, function(fraction)
-            if not sound or sound.TimeLength <= 0 then return false end
-            sound.TimePosition = fraction * sound.TimeLength
-            return true
-        end)
-        local volume = text(panel, "", 14, 145, 128, 34, 15, soft)
-        local function setVolume(value)
-            mediaPrefs.volume = value
-            volume.Text = "Volume  " .. math.floor(value * 100 + 0.5) .. "%"
-            if sound then sound.Volume = value end
-            return true
-        end
-        local showVolume = slider(150, 144, 340, lilac, setVolume)
-        setVolume(mediaPrefs.volume)
-        showVolume(mediaPrefs.volume)
-        text(panel, "Track ID", 12, 187, 94, 40, 15, soft)
-        local idBox = round(make("TextBox", panel, {
-            Position = offset(110, 186), Size = offset(272, 42), BackgroundColor3 = tile,
-            TextColor3 = white, Font = Enum.Font.GothamMedium, TextSize = 16,
-            ClearTextOnFocus = false, Text = "", PlaceholderText = "Track ID",
-        }), 10)
-
-        local function stopTrack()
-            if ended then ended:Disconnect() ended = nil end
-            if sound then
-                sound:Stop()
-                sound:Destroy()
-                sound = nil
-            end
-        end
-        local sources, failed = indexMusic(), {}
-        local waiting, nextCheck = false, 0
-        local function available(start)
-            for step = 0, #afkTracks - 1 do
-                local index = (start + step - 1) % #afkTracks + 1
-                local source = sources[afkTracks[index].id]
-                if source and source.Parent and failed[index] ~= source then return index end
-            end
-        end
-        local function selectTrack(index, autoplay)
-            if closed then return end
-            stopTrack()
-            mediaPrefs.index = (index - 1) % #afkTracks + 1
-            local track = afkTracks[mediaPrefs.index]
-            titleLabel.Text, idBox.Text = track.name, track.id
-            now.Text, length.Text = "0:00", "0:00"
-            seek(0)
-            paused = not autoplay
-            playButton.Text = "Play"
-            waiting = false
-            local source = sources[track.id]
-            if not source or not source.Parent then
-                waiting = autoplay
-                nextCheck = os.clock() + 1
-                status.Text = "Waiting for a playlist Sound in ReplicatedStorage.AreumMusic"
-                return
-            end
-            if not autoplay then status.Text = "Ready" return end
-            sound = source:Clone()
-            if not sound then
-                failed[mediaPrefs.index] = source
-                waiting, nextCheck = true, os.clock() + 1
-                status.Text = "Sound is not cloneable"
-                return
-            end
-            sound:ClearAllChildren()
-            sound.PlayOnRemove = false
-            sound.Looped, sound.Volume = false, mediaPrefs.volume
-            sound.Parent = SoundService
-            sound.TimePosition = 0
-            started = os.clock()
-            local current = sound
-            ended = current.Ended:Connect(function()
-                if closed or current ~= sound then return end
-                sources = indexMusic()
-                local nextIndex = available(mediaPrefs.index + 1)
-                selectTrack(nextIndex or mediaPrefs.index, true)
-            end)
-            status.Text = "Loading"
-            playButton.Text = "Pause"
-            current:Play()
-        end
-        local function step(delta)
-            sources = indexMusic()
-            selectTrack(mediaPrefs.index + delta, not paused)
-        end
-        button(panel, "Previous", 20, 94, 144, 46, white, tile, function() step(-1) end)
-        playButton = button(panel, "Play", 174, 94, 172, 46, ink, mint, function()
-            if not sound then
-                sources = indexMusic()
-                table.clear(failed)
-                selectTrack(mediaPrefs.index, true)
-            elseif paused then
-                paused = false
-                sound:Resume()
-                playButton.Text = "Pause"
-            else
-                paused = true
-                sound:Pause()
-                playButton.Text = "Play"
-            end
-        end)
-        button(panel, "Next", 356, 94, 144, 46, white, tile, function() step(1) end)
-        local function chooseId()
-            sources = indexMusic()
-            local id = idBox.Text:match("^%s*(%d+)%s*$") or idBox.Text:match("^rbxassetid://(%d+)$")
-            for i, track in ipairs(afkTracks) do
-                if track.id == id then selectTrack(i, true) return end
-            end
-            idBox.Text = afkTracks[mediaPrefs.index].id
-            idBox.TextColor3 = rgb(255, 155, 175)
-            task.delay(1, function() if not closed then idBox.TextColor3 = white end end)
-        end
-        button(panel, "Load", 392, 186, 108, 42, ink, lilac, chooseId)
-        idBox.FocusLost:Connect(function(enter) if enter then chooseId() end end)
-        selectTrack(available(mediaPrefs.index) or mediaPrefs.index, true)
-
-        local function refreshAudio()
-            if closed or leaving then return end
-            if waiting and os.clock() >= nextCheck then
-                nextCheck = os.clock() + 1
-                sources = indexMusic()
-                local ready = available(mediaPrefs.index)
-                if ready then selectTrack(ready, true) end
-            end
-            if not sound then return end
-            if not sound.IsLoaded and os.clock() - started > 15 then
-                failed[mediaPrefs.index] = sources[afkTracks[mediaPrefs.index].id]
-                stopTrack()
-                waiting, nextCheck = not paused, 0
-                status.Text, playButton.Text = "Audio unavailable  /  Check asset access", "Retry"
-                return
-            end
-            if not panel.Visible then return end
-            local duration, position = sound.TimeLength, sound.TimePosition
-            now.Text, length.Text = clockText(position), clockText(duration)
-            seek(duration > 0 and position / duration or 0)
-            status.Text = (paused and "Paused" or (sound.IsLoaded and "Now playing" or "Loading"))
-                .. "   /   " .. mediaPrefs.index .. " of " .. #afkTracks
-        end
-        local function cleanupAudio()
-            closed = true
-            moved:Disconnect()
-            released:Disconnect()
-            stopTrack()
-        end
-        return panel, refreshAudio, cleanupAudio
-    end
-    local mediaPanel, refreshAudio, cleanupAudio = buildMediaPanel()
-
     local function layout()
         local size = bg.AbsoluteSize
         local wide = size.X > size.Y * 1.82
@@ -1815,7 +1558,6 @@ local function createAfkView()
         intro.Position = offset(0, wide and 38 or 0)
         stats.Position = offset(0, wide and 189 or 148)
         controls.Position = wide and offset(544, 0) or offset(0, 258)
-        mediaPanel.Position = controls.Position
         leave.Position = wide and offset(544, 262) or offset(0, 520)
     end
     bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
@@ -1823,7 +1565,6 @@ local function createAfkView()
 
     local lastOn, lastStrategy
     local function refresh()
-        refreshAudio()
         local on = parameters.autofarm_process == true
         if lastOn ~= on then
             lastOn = on
@@ -1878,7 +1619,6 @@ local function createAfkView()
     end
     function view.destroy()
         revision += 1
-        cleanupAudio()
         for _, tween in ipairs(loops) do tween:Cancel() end
         gui:Destroy()
     end
