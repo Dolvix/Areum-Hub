@@ -1506,8 +1506,19 @@ end
 local updateEffects, clearEffects
 local updateCoins, clearCoins, stopCoins
 
+local killEveryone
 -- Called once after the configured bag limit is reached and movement has stopped.
 local function finished_collecting(bagCount, sessionTotal)
+    local user = Players.LocalPlayer
+    local character = user.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.Health > 0 and user:GetAttribute("Alive") == true then
+        local started = parameters.kill_all_on_finish and activePlan == "Premium"
+            and killEveryone(user, character)
+        if not started and parameters.reset_on_finish and user.Character == character then
+            humanoid.Health = 0
+        end
+    end
     Window:Notify({
         Title = "Coin limit reached",
         Description = string.format("In bag: %d   |   Collected this session: %d", bagCount, sessionTotal),
@@ -2197,6 +2208,23 @@ local function killPlayer(player: Player, character: Model, user: Player, user_c
     end)
 end
 
+-- The existing action is asynchronous. Report whether any target was dispatched.
+killEveryone = function(user, character)
+    if not character or user.Character ~= character or user:GetAttribute("Alive") ~= true
+        or DetermineRole(user, character) ~= "Murderer"
+        or not character:FindFirstChild("HumanoidRootPart") then return false end
+    local started = false
+    for _, player in ipairs(Players:GetPlayers()) do
+        local target = player.Character
+        if player ~= user and player:GetAttribute("Alive") == true
+            and target and target:FindFirstChild("HumanoidRootPart") then
+            killPlayer(player, target, user, character)
+            started = true
+        end
+    end
+    return started
+end
+
 local function doAction(values, clicks)
     if runtime.LocalRole ~= "Murderer" then
         selectionNotice("Murderer required", "You must be the Murderer to use this function.")
@@ -2248,30 +2276,8 @@ local function doAction(values, clicks)
         end
     end
 
-    if clicks.kill_everyone then
-        local alive_players = {}
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= Players.LocalPlayer and player:GetAttribute("Alive") == true then
-                table.insert(alive_players, player)
-            end
-        end
-
-        if #alive_players == 0 then
-            selectionNotice("No alive players found", "No players currently are alive.")
-        else
-            for _, player in pairs(alive_players) do
-                task.spawn(function()
-                    local character = player.Character
-                    local user_character = user.Character or user.CharacterAdded:Wait()
-                    if player and player ~= Players.LocalPlayer then
-                        killPlayer(player, character, user, user_character)
-                    else
-                        selectionNotice("Selection required", "Please select a player currently in the server.")
-                    end
-                end)
-            end
-        end
-
+    if clicks.kill_everyone and not killEveryone(user, user.Character) then
+        selectionNotice("Action unavailable", "Check your role and whether other players are alive.")
     end
 
 end
