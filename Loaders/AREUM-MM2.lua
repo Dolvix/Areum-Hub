@@ -1506,7 +1506,7 @@ local function doAction(values, clicks)
                             print("Remote Fired")
                             character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, -2, 0)
                             print("Character Moved")
-                            user_character.Knife.Events.KnifeStabbed:FireServer()
+                            user_character.Knife:Activate()
                         end
 
                         task.wait(0.01)
