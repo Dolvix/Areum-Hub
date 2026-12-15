@@ -1599,7 +1599,8 @@ local function showPremiumPlan()
     local function icon(id, x, y, size)
         make("ImageLabel", card, {
             BackgroundTransparency = 1, Image = "rbxassetid://" .. id,
-            ImageColor3 = mint, Position = px(x, y), Size = px(size, size),
+            ImageColor3 = id == "138880939782808" and rgb(255, 255, 255) or mint,
+            Position = px(x, y), Size = px(size, size),
         })
     end
     local function label(caption, x, y, width, height, size, color, bold)

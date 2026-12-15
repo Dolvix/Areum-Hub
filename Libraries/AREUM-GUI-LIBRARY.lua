@@ -43,9 +43,12 @@ local function theme(name, image, top, bottom, side, row, edge, accent)
     AreumUI.Themes[name] = themeData
 end
 
-theme("Cosmo", "", "000000", "000000", "0E0F12", "17191E", "373C44", "87F0D0")
-AreumUI.Themes.Cosmo.Text = hex("F6F8FA")
-AreumUI.Themes.Cosmo.TextMuted = hex("AEB5C0")
+theme("Cosmo", "", "000000", "000000", "101010", "191919", "484848", "E4E4E4")
+AreumUI.Themes.Cosmo.Text = hex("F7F7F7")
+AreumUI.Themes.Cosmo.TextMuted = hex("BCBCBC")
+AreumUI.Themes.Cosmo.Light = hex("FFFFFF")
+AreumUI.Themes.Cosmo.Placeholder = hex("ADADAD")
+AreumUI.Themes.Cosmo.Hover = hex("303030")
 theme("Violet", "14731252126", "241B38", "100F1B", "1C182A", "2C263C", "594975", "AC84FF")
 theme("Ocean", "9544622638", "142D47", "0B1423", "122437", "20364F", "385C80", "62C8FF")
 theme("Crimson", "92523071261344", "371823", "180E15", "2C151E", "42232F", "72394B", "FF788B")
@@ -243,7 +246,7 @@ end
 function Window:_styleSurface(object)
     rounded(object, 9)
     self:_bindColor(object, "BackgroundTransparency", function(data)
-        return data == AreumUI.Themes.Cosmo and 0.19 or 0.04
+        return data == AreumUI.Themes.Cosmo and 0.26 or 0.04
     end)
     self:_addStroke(object)
     if not object:IsA("GuiButton") then
@@ -468,7 +471,11 @@ function Window:_showNotice(notice, target, width, height)
     if notice.image then
         local image = icon(surface, notice.image, 20, white)
         image.Position = fromOffset(26, 25)
-        if notice.preset then self:_bindColor(image, "ImageColor3", "Light") end
+        if notice.image == AreumUI.Icons.Star then
+            image.ImageColor3 = hex("FFFFFF")
+        elseif notice.preset then
+            self:_bindColor(image, "ImageColor3", "Light")
+        end
         titleLeft = 45
     end
 
@@ -552,7 +559,7 @@ Window.CreateNotification = Window.Notify
 -- Theme selection
 -- ------------------------------------------------------------------------
 
--- Cosmo draws its own backdrop. Its dots scale with the window and pause when hidden.
+-- Draw in unscaled window coordinates so the network follows the opening tween.
 function Window:_refreshCosmo()
     if self.CosmoConnection then
         self.CosmoConnection:Disconnect()
@@ -560,39 +567,100 @@ function Window:_refreshCosmo()
     end
     if self.Destroyed or self.CurrentThemeName ~= "Cosmo" or not self.IsOpen or self.Collapsed then
         if self.CosmoLayer then self.CosmoLayer:Destroy() end
-        self.CosmoLayer, self.CosmoDots = nil, nil
+        self.CosmoLayer, self.CosmoDraw = nil, nil
         return
     end
+
     if not self.CosmoLayer then
-        self.CosmoLayer = create("Frame", self.MainFrame, {
-            Name = "CosmoDots", Size = fromScale(1, 1), ZIndex = 2, ClipsDescendants = true,
+        local layer = create("Frame", self.MainFrame, {
+            Name = "CosmoNetwork", Size = fromScale(1, 1), ZIndex = 2, ClipsDescendants = true,
         })
-        self.CosmoDots = {}
-        local rng = Random.new(1428)
-        for i = 1, 68 do
-            local x = ((i - 1) % 10 + rng:NextNumber(0.1, 0.9)) / 10
-            local y = (math.floor((i - 1) / 10) + rng:NextNumber(0.1, 0.9)) / 7
-            local size = rng:NextInteger(2, 4)
-            local dot = rounded(create("Frame", self.CosmoLayer, {
-                AnchorPoint = center, Position = fromScale(x, y), Size = fromOffset(size, size),
-                BackgroundColor3 = i % 5 == 0 and self.ThemeData.Accent or white,
-                BackgroundTransparency = rng:NextNumber(0.26, 0.72),
-            }), 4)
-            self.CosmoDots[i] = {object = dot, x = x, y = y, speed = rng:NextNumber(0.12, 0.26)}
+        self.CosmoLayer = layer
+        local dots, edges = {}, {}
+        local columns, rows, elapsed = 0, 0, 0
+        local function connect(a, b)
+            local line = create("Frame", layer, {
+                Name = "Link", AnchorPoint = center, BackgroundColor3 = hex("D0D0D0"),
+                Size = fromOffset(1, 1), ZIndex = 1,
+            })
+            edges[#edges + 1] = {a = a, b = b, line = line}
+        end
+
+        -- Only adjacent cells can link. Reuse the same instances between frames.
+        local function populate(cols, count)
+            layer:ClearAllChildren()
+            table.clear(dots)
+            table.clear(edges)
+            columns, rows = cols, count
+            local rng = Random.new(1428)
+            for y = 1, rows do
+                for x = 1, columns do
+                    local i = #dots + 1
+                    local size = rng:NextInteger(2, 4)
+                    local dot = rounded(create("Frame", layer, {
+                        Name = "Point", AnchorPoint = center, Size = fromOffset(size, size),
+                        ZIndex = 2, BackgroundColor3 = hex("FFFFFF"),
+                    }), 4)
+                    local point = {
+                        dot = dot, x = x - 0.5 + rng:NextNumber(-0.25, 0.25),
+                        y = y - 0.5 + rng:NextNumber(-0.25, 0.25),
+                        speed = rng:NextNumber(0.14, 0.31), phase = rng:NextNumber(0, math.pi * 2),
+                    }
+                    dots[i] = point
+                    if x > 1 then connect(point, dots[i - 1]) end
+                    if y > 1 then connect(point, dots[i - columns]) end
+                    if x > 1 and y > 1 then
+                        if rng:NextNumber() < 0.5 then
+                            connect(point, dots[i - columns - 1])
+                        else
+                            connect(dots[i - 1], dots[i - columns])
+                        end
+                    end
+                end
+            end
+        end
+
+        self.CosmoDraw = function(dt)
+            local size = self.ExpandedSize or self.MainFrame.Size
+            local w, h = size.X.Offset, size.Y.Offset
+            if w < 1 or h < 1 then return end
+            local cols = math.clamp(math.round(w / 86), 4, 10)
+            local count = math.clamp(math.round(h / 82), 3, 7)
+            if cols ~= columns or count ~= rows then populate(cols, count) end
+            elapsed += math.min(dt, 0.1)
+            local width, height = w / cols, h / count
+            for _, point in ipairs(dots) do
+                local phase = elapsed * point.speed + point.phase
+                point.px = (point.x + 0.24 * math.cos(phase)) * width
+                point.py = (point.y + 0.24 * math.sin(phase * 1.17)) * height
+                point.dot.Position = fromOffset(point.px, point.py)
+                point.dot.BackgroundTransparency = 0.32 + 0.17 * math.sin(phase * 2)
+            end
+            local radius = 1.58 * math.max(width, height)
+            for _, edge in ipairs(edges) do
+                local a, b, line = edge.a, edge.b, edge.line
+                local dx, dy = b.px - a.px, b.py - a.py
+                local length = math.sqrt(dx * dx + dy * dy)
+                local visible = length < radius
+                if line.Visible ~= visible then line.Visible = visible end
+                if visible then
+                    line.Position = fromOffset(a.px + dx / 2, a.py + dy / 2)
+                    line.Size = fromOffset(length, 1)
+                    line.Rotation = math.deg(math.atan2(dy, dx))
+                    line.BackgroundTransparency = 1 - 0.48 * (1 - length / radius)
+                end
+            end
         end
     end
+    self.CosmoDraw(0)
     if not self.Animations then return end
-    local elapsed, pending = 0, 0
+    local pending = 0
     self.CosmoConnection = game:GetService("RunService").PreRender:Connect(function(dt)
         if not self.ScreenGui.Enabled then return end
         pending += dt
         if pending < 1 / 30 then return end
-        elapsed += math.min(0.1, pending)
+        self.CosmoDraw(pending)
         pending = 0
-        for i, dot in ipairs(self.CosmoDots) do
-            local phase = elapsed * dot.speed + i
-            dot.object.Position = fromScale(dot.x + math.sin(phase) * 0.027, dot.y + math.cos(phase) * 0.045)
-        end
     end)
 end
 
@@ -1116,7 +1184,7 @@ function AreumUI:CreateWindow(config)
     window.Sidebar = side
     window:_bindColor(side, "BackgroundColor3", "Sidebar")
     window:_bindColor(side, "BackgroundTransparency", function(data)
-        return data == AreumUI.Themes.Cosmo and 0.16 or 0.07
+        return data == AreumUI.Themes.Cosmo and 0.21 or 0.07
     end)
     local tabs = scroll(window, side)
     tabs.Position = fromOffset(7, 7)
@@ -1137,6 +1205,7 @@ function AreumUI:CreateWindow(config)
         local height = math.min(requested.Y, math.max(60, a.Y - 20))
         window:_finishDrag()
         window.ExpandedSize = fromOffset(width, height)
+        if window.CosmoDraw then window.CosmoDraw(0) end
         window:_tween(main, "Size", window.Collapsed and fromOffset(width, 60) or window.ExpandedSize, 0)
         window:_tween(main, "Position", fromScale(0.5, 0.5), 0)
         content.Visible = not window.Collapsed
@@ -1298,7 +1367,7 @@ end
 
 -- Keep stars outside the text so roles, truncation and stored values stay independent.
 local function starAfter(label, alignRight)
-    local star = icon(label, "Star", 16, hex("FFDA83"))
+    local star = icon(label, "Star", 16, hex("FFFFFF"))
     star.Name = "PremiumStar"
     local function place()
         if alignRight then
@@ -1405,6 +1474,7 @@ function Tab:CreateToggle(options)
     }), 20)
 
     local function color(themeData)
+        if themeData == AreumUI.Themes.Cosmo then return state and hex("969696") or hex("3D3D3D") end
         return state and themeData.Accent or hex("504F60")
     end
     window:_bindColor(track, "BackgroundColor3", color)
@@ -1516,6 +1586,9 @@ function Tab:CreateSlider(options)
         Size = fromScale(0, 1),
         BackgroundTransparency = 0
     }))
+    window:_bindColor(track, "BackgroundColor3", function(data)
+        return data == AreumUI.Themes.Cosmo and hex("404040") or hex("565366")
+    end)
     window:_bindColor(fill, "BackgroundColor3", "Accent")
     local knob = rounded(create("Frame", fill, {
         AnchorPoint = center,
