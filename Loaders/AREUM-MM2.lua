@@ -1235,6 +1235,7 @@ local function createLocalEffects()
                 if anchor then
                     local target = drop:IsA("Model") and drop or anchor
                     wanted[target] = colors.gun
+                    if targets then targets[anchor] = colors.gun end
                     updateNameTag("Gun Drop", target, colors.gun, anchor, 1.35)
                 end
             end
