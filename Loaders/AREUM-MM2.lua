@@ -1597,6 +1597,7 @@ local actionCaptions = {
 
 local function styleOptions(tab)
     local toggles = {
+        ["Rejoin If Player Count Below"] = {"player_count", "Rejoin If Player Count Below "},
         ["Spectate Player"] = {"spectate_selected_player", "Spectate "},
         ["Spectate Selected Role"] = {"spectate_role_select", "Spectate "},
         ["Spawnkill Player"] = {"selected_player", "Spawnkill "},
@@ -2954,6 +2955,34 @@ local function createCoinTracker()
 end
 
 
+local function createRejoinCheck()
+    local service = game:GetService("TeleportService")
+    local pending, nextCheck = false, 0
+    local function failed()
+        if not pending or stopped then return end
+        pending, nextCheck = false, os.clock() + 30
+        Window:Notify({Title = "Rejoin failed", Description = "Checking player count again in 30 seconds.", Icon = "Info"})
+    end
+    Window:_connect(service.TeleportInitFailed, function(player, _, _, placeId)
+        if player == Players.LocalPlayer and placeId == game.PlaceId then failed() end
+    end)
+    return function(values)
+        if stopped or activePlan ~= "Premium" or not values.rejoin_on_player_count or pending then return end
+        local now = os.clock()
+        if now < nextCheck or not game:IsLoaded() then return end
+        nextCheck = now + 1
+        local threshold = tonumber(values.player_count)
+        if not threshold or #Players:GetPlayers() >= threshold then return end
+        pending = true
+        task.spawn(function()
+            local ok = pcall(function()
+                service:Teleport(game.PlaceId, Players.LocalPlayer)
+            end)
+            if not ok then failed() end
+        end)
+    end
+end
+
 local function mainLoop(values, clicks, elapsed)
     updateNavigation(values, clicks)
     updateCoins(values)
@@ -2972,6 +3001,7 @@ local function startMainLoop()
     updateEffects, clearEffects = createLocalEffects()
     updateNavigation, clearNavigation = createNavigation()
     updateCoins, clearCoins, stopCoins = createCoinTracker()
+    local checkRejoin = createRejoinCheck()
     runtime.Running = true
     loopThread = task.spawn(function()
         while runtime.Running do
@@ -2982,6 +3012,7 @@ local function startMainLoop()
                 break
             end
             runtime.Tick += 1
+            checkRejoin(parameters)
             mainLoop(parameters, actions, elapsed)
             for id in pairs(actions) do actions[id] = false end
         end
@@ -2991,6 +3022,8 @@ end
 -- Stable IDs keep a renamed control locked even if its star is removed.
 -- New starred controls also default to Premium.
 local premiumIds = {
+    rejoin_on_player_count = true,
+    player_count = true,
     tween_speed = true,
     fling_murder_on_finish = true,
     shoot_murder_on_finish = true,
@@ -3929,7 +3962,7 @@ local function buildAutofarm(Autofarm)
         Default = false,
     })
 
-    Autofarm:CreateSection("Autofarm Methods")
+    Autofarm:CreateSection("Autofarm | Methods")
 
     setting(Autofarm, "autofarm_process", "Toggle", {
         Name = "Autofarm Coins",
@@ -3941,7 +3974,7 @@ local function buildAutofarm(Autofarm)
         Default = false,
     })
 
-    Autofarm:CreateSection("Autofarm Configuration")
+    Autofarm:CreateSection("Autofarm | Configuration")
 
     local maxCoins = Players.LocalPlayer:GetAttribute("Elite") == true and 50 or 40
 
@@ -3989,7 +4022,7 @@ local function buildAutofarm(Autofarm)
         Suffix = "x",
     })
 
-    Autofarm:CreateSection("XP Farming Configuration")
+    Autofarm:CreateSection("Autofarm | XP")
 
     setting(Autofarm, "reset_on_finish", "Toggle", {
         Name = "Reset when Finished",
@@ -4010,6 +4043,23 @@ local function buildAutofarm(Autofarm)
         Name = "Kill All when Finished [MURDERER-ONLY] ⭐",
         Default = false,
     })
+
+    Autofarm:CreateSection("Autofarm | Server-Controls")
+
+    setting(Autofarm, "rejoin_on_player_count", "Toggle", {
+        Name = "Rejoin If Player Count Below ⭐",
+        Default = false,
+    })
+
+    setting(Autofarm, "player_count", "Slider", {
+        Name = "Player Count Requirement: ⭐",
+        Min = 2,
+        Max = 12,
+        Default = 4,
+        Step = 1,
+        Suffix = " players",
+    })
+    
 end
 
 -- Player picker ------------------------------------------------------------
