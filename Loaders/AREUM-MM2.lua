@@ -935,70 +935,85 @@ local function createLocalEffects()
         end
     end
 
-    -- Pair only collidable avatar parts. Never disable contact with the map.
-    local links = {}
+    -- Suppress contact with other avatars locally, including heads and accessories.
+    -- Keep our own collision with the world and the void guard intact.
     local tracked = {}
-    local function forget(character, record)
+    local physicsConnection, joined, left
+
+    local function releaseCharacter(player)
+        local record = tracked[player]
+        if not record then return end
+        tracked[player] = nil
         record.added:Disconnect()
         record.removing:Disconnect()
-        tracked[character] = nil
-    end
-
-    local function collectParts(character, parts)
-        if not character or not character:IsDescendantOf(workspace) then return end
-        local record = tracked[character]
-        if not record then
-            local candidates = {}
-            local function add(part)
-                if part:IsA("BasePart") then candidates[part] = true end
-            end
-            record = {parts = candidates}
-            tracked[character] = record
-            record.added = character.DescendantAdded:Connect(add)
-            record.removing = character.DescendantRemoving:Connect(function(part)
-                candidates[part] = nil
-            end)
-            for _, part in ipairs(character:GetDescendants()) do add(part) end
-        end
-        record.active = true
         for part in pairs(record.parts) do
-            if part.CanCollide then parts[part] = true end
+            record.restore(part)
         end
     end
 
-    local function antiFling(character, enabled, roster)
-        if not enabled and not next(links) and not next(tracked) then return end
-        local own, others = {}, {}
-        if enabled and character then
-            collectParts(character, own)
-            for _, player in ipairs(roster) do
-                if player ~= localPlayer then collectParts(player.Character, others) end
-            end
+    local function trackCharacter(player, character)
+        releaseCharacter(player)
+        if not character then return end
+
+        local parts = {}
+        local function suppress(part)
+            if not part:IsA("BasePart") then return end
+            if parts[part] == nil then parts[part] = part.CanCollide end
+            if part.CanCollide then part.CanCollide = false end
         end
-        for model, record in pairs(tracked) do
-            if not record.active then forget(model, record) end
-            record.active = false
+        local function restore(part)
+            local original = parts[part]
+            if original == nil then return end
+            parts[part] = nil
+            if original and not part.CanCollide then part.CanCollide = true end
         end
-        for a, row in pairs(links) do
-            for b, joint in pairs(row) do
-                if not own[a] or not others[b] or not joint.Parent then
-                    joint:Destroy()
-                    row[b] = nil
+        tracked[player] = {
+            character = character,
+            parts = parts,
+            restore = restore,
+            added = character.DescendantAdded:Connect(suppress),
+            removing = character.DescendantRemoving:Connect(restore),
+        }
+        for _, part in ipairs(character:GetDescendants()) do suppress(part) end
+    end
+
+    local otherPlayers = {}
+    local function addPlayer(player)
+        if player == localPlayer then return end
+        otherPlayers[player] = true
+        trackCharacter(player, player.Character)
+    end
+    local function removePlayer(player)
+        otherPlayers[player] = nil
+        releaseCharacter(player)
+    end
+
+    local function beforePhysics()
+        for player in pairs(otherPlayers) do
+            local record = tracked[player]
+            local character = player.Character
+            if (record and record.character) ~= character then
+                trackCharacter(player, character)
+            elseif record then
+                for part in pairs(record.parts) do
+                    if part.CanCollide then part.CanCollide = false end
                 end
             end
-            if not own[a] then links[a] = nil end
         end
-        for a in pairs(own) do
-            local row = links[a] or {}
-            links[a] = row
-            for b in pairs(others) do
-                if not row[b] then
-                    local joint = Instance.new("NoCollisionConstraint")
-                    joint.Part0, joint.Part1 = a, b
-                    joint.Parent = folder
-                    row[b] = joint
-                end
-            end
+    end
+
+    local function antiFling(enabled)
+        if enabled and not physicsConnection then
+            joined = Players.PlayerAdded:Connect(addPlayer)
+            left = Players.PlayerRemoving:Connect(removePlayer)
+            for _, player in ipairs(Players:GetPlayers()) do addPlayer(player) end
+            physicsConnection = game:GetService("RunService").PreSimulation:Connect(beforePhysics)
+        elseif not enabled and physicsConnection then
+            physicsConnection:Disconnect()
+            joined:Disconnect()
+            left:Disconnect()
+            physicsConnection, joined, left = nil, nil, nil
+            for player in pairs(otherPlayers) do removePlayer(player) end
         end
     end
 
@@ -1149,17 +1164,16 @@ local function createLocalEffects()
         local character = localPlayer.Character
         local needsVisuals = values.tracers or values.esp_bodies or values.esp_everyone or values.esp_innocents
             or values.esp_murderer or values.esp_sheriff
-        local roster = (needsVisuals or values.anti_fling) and Players:GetPlayers() or nil
+        local roster = needsVisuals and Players:GetPlayers() or nil
         movement(character, values)
         antiVoid(character, values.anti_void)
-        antiFling(character, values.anti_fling, roster)
+        antiFling(values.anti_fling)
         visuals(values, needsVisuals and roster or nil)
     end
 
     local function cleanup()
-        for model, record in pairs(tracked) do forget(model, record) end
+        antiFling(false)
         folder:Destroy()
-        table.clear(links)
         clearTracers()
         table.clear(highlights)
         resetMovement()
