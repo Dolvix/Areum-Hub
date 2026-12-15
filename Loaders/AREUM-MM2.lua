@@ -1022,7 +1022,7 @@ local function createLocalEffects()
         murderer = Color3.fromRGB(255, 0, 0),
         sheriff = Color3.fromRGB(0, 0, 255),
         bodies = Color3.fromRGB(150, 150, 150),
-        gun = Color3.fromRGB(255, 206, 86),
+        gun = Color3.fromRGB(0, 120, 55),
     }
     local groupByRole = {
         Innocent = "innocents",
@@ -1107,6 +1107,102 @@ local function createLocalEffects()
         end
     end
 
+    -- Map names change between rounds. Only track direct drops on active maps.
+    local mapRecords, drops = {}, {}
+    local workspaceAdded, workspaceRemoved
+
+    local function stopMap(map, record)
+        if not record.added then return end
+        record.added:Disconnect()
+        record.removed:Disconnect()
+        record.added, record.removed = nil, nil
+        for drop, owner in pairs(drops) do
+            if owner == map then drops[drop] = nil end
+        end
+    end
+
+    local function unwatchMap(map)
+        local record = mapRecords[map]
+        if not record then return end
+        record.attribute:Disconnect()
+        stopMap(map, record)
+        mapRecords[map] = nil
+    end
+
+    local function watchMap(map)
+        if not workspaceAdded or mapRecords[map] or map.Parent ~= workspace then return end
+        if not (map:IsA("Model") or map:IsA("Folder") or map:GetAttribute("MapID") ~= nil) then return end
+        local record = {}
+        mapRecords[map] = record
+        local function added(child)
+            if child.Name == "GunDrop" and child.Parent == map then drops[child] = map end
+        end
+        local function refreshMap()
+            if map:GetAttribute("MapID") == nil then
+                stopMap(map, record)
+            elseif not record.added then
+                record.added = map.ChildAdded:Connect(added)
+                record.removed = map.ChildRemoved:Connect(function(child)
+                    if drops[child] == map then drops[child] = nil end
+                end)
+                for _, child in ipairs(map:GetChildren()) do added(child) end
+            end
+        end
+        record.attribute = map:GetAttributeChangedSignal("MapID"):Connect(refreshMap)
+        refreshMap()
+    end
+
+    local function watchDrops(enabled)
+        if enabled and not workspaceAdded then
+            workspaceAdded = workspace.ChildAdded:Connect(watchMap)
+            workspaceRemoved = workspace.ChildRemoved:Connect(unwatchMap)
+            for _, map in ipairs(workspace:GetChildren()) do watchMap(map) end
+        elseif not enabled and workspaceAdded then
+            workspaceAdded:Disconnect()
+            workspaceRemoved:Disconnect()
+            workspaceAdded, workspaceRemoved = nil, nil
+            for map in pairs(mapRecords) do unwatchMap(map) end
+            table.clear(drops)
+        end
+    end
+
+    -- Reuse the same label style for characters and drops.
+    local nameTags = {}
+    local function updateNameTag(caption, model, color, anchor, height)
+        if not anchor or not anchor:IsA("BasePart") then return end
+
+        local tag = nameTags[model]
+        if not tag or not tag.gui.Parent then
+            local gui = make("BillboardGui", folder, {
+                Name = "AreumNameTag",
+                AlwaysOnTop = true,
+                LightInfluence = 0,
+                Size = UDim2.fromOffset(260, 32),
+            })
+            local label = make("TextLabel", gui, {
+                BackgroundTransparency = 1,
+                Size = UDim2.fromScale(1, 1),
+                Text = caption,
+                TextColor3 = color,
+                Font = Enum.Font.GothamBold,
+                TextSize = 16,
+            })
+            make("UIStroke", label, {
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+                Color = Color3.new(0, 0, 0),
+                Thickness = 1.6,
+            })
+            tag = {gui = gui, label = label}
+            nameTags[model] = tag
+        end
+        if tag.gui.Adornee ~= anchor then
+            tag.gui.Adornee = anchor
+            tag.gui.StudsOffsetWorldSpace = Vector3.new(0, height, 0)
+        end
+        if tag.label.TextColor3 ~= color then tag.label.TextColor3 = color end
+        tag.active = true
+    end
+
     local highlights = {}
     local function visuals(values, roster)
         local wanted = {}
@@ -1123,7 +1219,32 @@ local function createLocalEffects()
                 end
                 if group and (values.esp_everyone or values["esp_" .. group]) then
                     wanted[model] = colors[group]
+                    local head = model:FindFirstChild("Head")
+                    local anchor = head or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                    updateNameTag(player.Name, model, colors[group], anchor, head and 1.65 or 3.2)
                 end
+            end
+        end
+        watchDrops(values.esp_gun)
+        if values.esp_gun then
+            for drop, map in pairs(drops) do
+                if drop.Parent ~= map or drop.Name ~= "GunDrop" then continue end
+                local anchor = drop:IsA("BasePart") and drop
+                    or (drop:IsA("Model") and drop.PrimaryPart)
+                    or drop:FindFirstChildWhichIsA("BasePart", true)
+                if anchor then
+                    local target = drop:IsA("Model") and drop or anchor
+                    wanted[target] = colors.gun
+                    updateNameTag("Gun Drop", target, colors.gun, anchor, 1.35)
+                end
+            end
+        end
+        for model, tag in pairs(nameTags) do
+            if tag.active then
+                tag.active = false
+            else
+                tag.gui:Destroy()
+                nameTags[model] = nil
             end
         end
         syncTracers(targets)
@@ -1135,7 +1256,7 @@ local function createLocalEffects()
             end
         end
         if values.esp_bodies or values.esp_everyone then tagged("Body", colors.bodies) end
-        if values.esp_gun then tagged("DroppedGun", colors.gun) end
+
 
         for target, mark in pairs(highlights) do
             if not wanted[target] then
@@ -1176,6 +1297,8 @@ local function createLocalEffects()
         folder:Destroy()
         clearTracers()
         table.clear(highlights)
+        table.clear(nameTags)
+        watchDrops(false)
         resetMovement()
     end
     return update, cleanup
