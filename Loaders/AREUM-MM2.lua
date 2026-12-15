@@ -414,36 +414,31 @@ end
 
 local HUB_LOGO_ID = "140349655732806"
 
--- A separate slot keeps the logo clear of title clipping and custom text.
+-- Render the decal thumbnail immediately while the direct artwork loads.
 local function createHubLogo(parent, position, size)
-    local slot = panel(parent, position, px(size, size), "000000", math.round(size * 0.15))
-    slot.Name = "AreumLogo"
-    slot.ZIndex = 5
-    local fallback = make("TextLabel", slot, {
-        BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-        Text = "A", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack,
-        TextSize = math.round(size * 0.76), ZIndex = 1,
+    local logo = make("ImageLabel", parent, {
+        Name = "AreumLogo",
+        Position = position,
+        Size = px(size, size),
+        Image = "rbxthumb://type=Asset&id=" .. HUB_LOGO_ID .. "&w=150&h=150",
+        ImageTransparency = 0,
+        BackgroundTransparency = 1,
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 5,
     })
-    local function image(name, url, order)
-        local label = make("ImageLabel", slot, {
-            Name = name, Image = url, Size = UDim2.fromScale(1, 1),
-            BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit,
-            ZIndex = order, ImageTransparency = 1,
-        })
-        make("UICorner", label, {CornerRadius = UDim.new(0.15, 0)})
-        return label
+    local artwork = make("ImageLabel", logo, {
+        Name = "Decal",
+        Size = UDim2.fromScale(1, 1),
+        Image = "rbxassetid://" .. HUB_LOGO_ID,
+        ImageTransparency = 0,
+        BackgroundTransparency = 1,
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 6,
+    })
+    for _, image in ipairs({logo, artwork}) do
+        make("UICorner", image, {CornerRadius = UDim.new(0.15, 0)})
     end
-    local direct = image("Artwork", "rbxassetid://" .. HUB_LOGO_ID, 3)
-    local thumb = image("Thumbnail", "rbxthumb://type=Asset&id=" .. HUB_LOGO_ID .. "&w=150&h=150", 2)
-    local function display()
-        direct.ImageTransparency = direct.IsLoaded and 0 or 1
-        thumb.ImageTransparency = not direct.IsLoaded and thumb.IsLoaded and 0 or 1
-        fallback.Visible = not direct.IsLoaded and not thumb.IsLoaded
-    end
-    direct:GetPropertyChangedSignal("IsLoaded"):Connect(display)
-    thumb:GetPropertyChangedSignal("IsLoaded"):Connect(display)
-    display()
-    return slot
+    return logo
 end
 
 local function createSplash()
