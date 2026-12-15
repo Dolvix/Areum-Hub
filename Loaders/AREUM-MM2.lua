@@ -786,7 +786,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off", hide_high = -0.1}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -10}
 local actions = {}
 local runtime = {
     Parameters = parameters,
