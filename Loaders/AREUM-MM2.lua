@@ -812,7 +812,7 @@ local pickerConfig = {
     spectate_selected_player = "spectateUserId",
 }
 local navigationSettings = {}
-local updateNavigation, clearNavigation
+local updateNavigation, clearNavigation, goToLobby
 
 -- Local visual overrides only. Keep the original values for unload.
 local Lighting = game:GetService("Lighting")
@@ -1515,8 +1515,12 @@ local function finished_collecting(bagCount, sessionTotal)
     if humanoid and humanoid.Health > 0 and user:GetAttribute("Alive") == true then
         local started = parameters.kill_all_on_finish and activePlan == "Premium"
             and killEveryone(user, character)
-        if not started and parameters.reset_on_finish and user.Character == character then
-            humanoid.Health = 0
+        if not started and user.Character == character then
+            if parameters.goto_lobby_on_finished then
+                goToLobby()
+            elseif parameters.reset_on_finish then
+                humanoid.Health = 0
+            end
         end
     end
     Window:Notify({
@@ -2218,7 +2222,7 @@ local function stopSession()
     if premiumView then premiumView.destroy() end
     if clearNavigation then
         clearNavigation()
-        updateNavigation, clearNavigation = nil, nil
+        updateNavigation, clearNavigation, goToLobby = nil, nil, nil
     end
     if afkView then
         afkView.destroy()
@@ -2487,6 +2491,10 @@ local function createNavigation()
         moveTo(point.Position + Vector3.new(0, 3, 0))
     end
 
+    local function lobbySpawn(stay)
+        goToSpawn(workspace:FindFirstChild("RegularLobby"), stay)
+    end
+
     local function rememberDeath()
         if activePlan == "Premium" and lastPosition then
             runtime.LastDeathCFrame = lastPosition
@@ -2511,7 +2519,7 @@ local function createNavigation()
 
     local function teleport(values, clicks)
         if clicks.tp_lobby then
-            goToSpawn(workspace:FindFirstChild("RegularLobby"))
+            lobbySpawn()
         elseif clicks.tp_map or clicks.tp_selected_map then
             local selected = clicks.tp_selected_map and values.select_map_tp or nil
             if selected == "None" then
@@ -2625,7 +2633,7 @@ local function createNavigation()
         restoreCamera()
         runtime.TeleportUserId, runtime.SpectateUserId, runtime.LastDeathCFrame = nil, nil, nil
     end
-    return update, clear
+    return update, clear, lobbySpawn
 end
 
 -- Tween strategy. The bag confirms gains, even if a coin disappears before touch fires.
@@ -3191,7 +3199,7 @@ end
 local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects = createLocalEffects()
-    updateNavigation, clearNavigation = createNavigation()
+    updateNavigation, clearNavigation, goToLobby = createNavigation()
     updateCoins, clearCoins, stopCoins = createCoinTracker()
     local checkRejoin = createRejoinCheck()
     syncSessionStats(parameters.autofarm_process)
@@ -3405,6 +3413,13 @@ local function syncEntry(entry)
     local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if value == true then
+        if entry.id == "reset_on_finish" and parameters.goto_lobby_on_finished then
+            runtime.Set("goto_lobby_on_finished", false)
+        elseif entry.id == "goto_lobby_on_finished" and parameters.reset_on_finish then
+            runtime.Set("reset_on_finish", false)
+        end
+    end
     if entry.id == "afk_mode" and not value then updateIdleClick(false) end
     if entry.id == "autofarm_process" and runtime.Running then
         syncSessionStats(value, true)
@@ -3571,6 +3586,11 @@ local function validateConfig(config)
     config.values.autofarm_mode = table.find(farmModes, previous) and previous or farmModes[1]
     config.activeStrategy = nil
     config.values.autofarm_mode_premium = nil
+    if config.values.goto_lobby_on_finished == nil then
+        config.values.goto_lobby_on_finished = false
+    elseif config.values.goto_lobby_on_finished == true then
+        config.values.reset_on_finish = false
+    end
     -- Existing profiles may predate the Teleports tab.
     for id in pairs(navigationSettings) do
         if config.values[id] == nil then config.values[id] = entries[id].options.Default end
@@ -4232,6 +4252,11 @@ local function buildAutofarm(Autofarm)
 
     setting(Autofarm, "reset_on_finish", "Toggle", {
         Name = "Reset when Finished",
+        Default = false,
+    })
+
+    setting(Autofarm, "goto_lobby_on_finished", "Toggle", {
+        Name = "TP Lobby when Finished",
         Default = false,
     })
 
