@@ -1455,6 +1455,21 @@ local function createLocalEffects()
         end
     end
 
+    local function dropAnchor(drop, map)
+        if map.Parent ~= workspace or drop.Parent ~= map or drop.Name ~= "GunDrop" then return end
+        return drop:IsA("BasePart") and drop
+            or (drop:IsA("Model") and drop.PrimaryPart)
+            or drop:FindFirstChildWhichIsA("BasePart", true)
+    end
+    local function findDrop(enabled)
+        watchDrops(enabled)
+        if not enabled then return end
+        for drop, map in pairs(drops) do
+            local anchor = dropAnchor(drop, map)
+            if anchor then return drop, anchor end
+        end
+    end
+
     -- Reuse the same label style for characters and drops.
     local nameTags = {}
     local function updateNameTag(caption, model, color, anchor, height)
@@ -1514,13 +1529,9 @@ local function createLocalEffects()
                 end
             end
         end
-        watchDrops(values.esp_gun)
         if values.esp_gun then
             for drop, map in pairs(drops) do
-                if drop.Parent ~= map or drop.Name ~= "GunDrop" then continue end
-                local anchor = drop:IsA("BasePart") and drop
-                    or (drop:IsA("Model") and drop.PrimaryPart)
-                    or drop:FindFirstChildWhichIsA("BasePart", true)
+                local anchor = dropAnchor(drop, map)
                 if anchor then
                     local target = drop:IsA("Model") and drop or anchor
                     wanted[target] = colors.gun
@@ -1593,10 +1604,10 @@ local function createLocalEffects()
         watchDrops(false)
         resetMovement()
     end
-    return update, cleanup
+    return update, cleanup, findDrop
 end
 
-local updateEffects, clearEffects
+local updateEffects, clearEffects, findDrop, returnFromPickup
 local updateCoins, clearCoins, stopCoins, syncAntiKick
 
 local killEveryone
@@ -2308,6 +2319,7 @@ local function stopSession()
     if runtime.Running then syncSessionStats(parameters.autofarm_process, true) end
     stopped = true
     runtime.Running = false
+    if returnFromPickup then returnFromPickup() end
     if clearXP then clearXP() end
     if clearCoins then clearCoins() end
     updateCoins, clearCoins, stopCoins, syncAntiKick = nil, nil, nil, nil
@@ -3269,8 +3281,57 @@ local function updateIdleClick(enabled)
     end
 end
 
+local autoWatching, attemptedDrop, attempts, retryPickup = false, nil, 0, 0
+local function collectDrop(values, manual)
+    local auto = values.auto_collect_gun == true
+    local justEnabled = auto and not autoWatching
+    autoWatching = auto
+    local drop, anchor = findDrop(auto or manual or values.esp_gun)
+    if returnFromPickup then return true end
+    if justEnabled or attemptedDrop ~= drop then
+        attemptedDrop, attempts, retryPickup = drop, 0, 0
+    end
+    if not auto and not manual then return false end
+    if not anchor then
+        if manual or justEnabled then
+            selectionNotice("Collect Gun", auto and "No gun dropped yet. Waiting for one." or "No gun is currently dropped.")
+        end
+        return false
+    end
+    if not manual and (attempts >= 3 or os.clock() < retryPickup) then return false end
+    local player = Players.LocalPlayer
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not root or not humanoid or humanoid.Health <= 0 or player:GetAttribute("Alive") ~= true
+        or DetermineRole(player, character) ~= "Innocent" then
+        if manual then selectionNotice("Collect Gun", "You need to be alive and Innocent to collect the drop.") end
+        return false
+    end
+    attempts += 1
+    retryPickup = os.clock() + 1
+    stopCoins()
+    releaseNoclip()
+    local origin = character:GetPivot()
+    local velocity, spin = root.AssemblyLinearVelocity, root.AssemblyAngularVelocity
+    local function restore()
+        if returnFromPickup ~= restore then return end
+        returnFromPickup = nil
+        if player.Character ~= character or root.Parent ~= character or humanoid.Health <= 0
+            or player:GetAttribute("Alive") ~= true then return end
+        character:PivotTo(origin)
+        root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = velocity, spin
+    end
+    returnFromPickup = restore
+    task.delay(0.06, restore)
+    character:PivotTo(origin + (anchor.Position - root.Position))
+    root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+    return true
+end
+
 local function mainLoop(values, clicks, elapsed)
     updateIdleClick(values.afk_mode)
+    if collectDrop(values, clicks.collect_gun) then return end
     updateNavigation(values, clicks)
     updateCoins(values)
     refreshRole()
@@ -3335,7 +3396,7 @@ end
 
 local function startMainLoop()
     if stopped or loopThread then return end
-    updateEffects, clearEffects = createLocalEffects()
+    updateEffects, clearEffects, findDrop = createLocalEffects()
     updateNavigation, clearNavigation, goToLobby = createNavigation()
     updateCoins, clearCoins, stopCoins, syncAntiKick = createCoinTracker()
     local checkRejoin = createRejoinCheck()
