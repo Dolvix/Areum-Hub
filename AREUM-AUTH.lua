@@ -1,22 +1,16 @@
--- Client-side plan selection. Bans take priority over both plans.
-local Auth = {Version = "owner-2"}
+-- Client-side plan selection. Bans take priority over all plans.
+local Auth = {Version = "owner-3"}
 
--- SHA-256 hex digest and owner ID. Never put issued keys in client source.
+-- Add {"YOUR-KEY", {123456789, 987654321}, "Premium"}, below. Anyone reading this script can see the keys.
 local bindings = {
-    {"c1c224b03cd9bc7b6a86d77f5dace40191766c485cd55dc48caf9ac873335d6f", 6050294663},
-    {"bfe5c846e9b7af05c105fa3d0b0b94ad23e94321a17d60d0699eb9ccd7018bfa", 6050294663},
+    {"Admin", {6050294663}, "Admin"},
+    {"1", {6050294663}, "Developer"},
+    {"dev-mode", {6050294663}, "Developer"},
+    {"PLUS-x0dt-9wxq-9ld0", {6050294663}, "Premium"},
+    {"PLUS-k7s9-n39g-1mmf", {6132071143}, "Premium"},
+    {"PLUS-sZ1x-f93o-s3m1", {400345609}, "Premium"},
+    -- END OWNER KEYS
 }
-
-local function digest(key)
-    if key == "" or #key > 1024 then return nil end
-    local bytes = game:GetService("EncodingService"):ComputeBufferHash(
-        buffer.fromstring(key), Enum.HashAlgorithm.Sha256)
-    local hex = table.create(32)
-    for i = 0, 31 do
-        hex[i + 1] = string.format("%02x", buffer.readu8(bytes, i))
-    end
-    return table.concat(hex)
-end
 
 local function findBan(records, userId, now)
     local latest
@@ -45,17 +39,26 @@ function Auth.new(data)
     for index, record in ipairs(bindings) do
         local key = type(record) == "table" and type(record[1]) == "string"
             and record[1]:match("^%s*(.-)%s*$")
-        local owner = type(record) == "table" and tonumber(record[2])
-        if key and #key == 64 and key:match("^[0-9a-f]+$") and owner and owner > 0 and owner % 1 == 0 then
-            if owners[key] == nil or owners[key] == owner then
-                owners[key] = owner
-            else
-                -- Conflicting assignments disable this key for every account.
-                owners[key] = false
-                warn("[Areum] Conflicting key assignment at row", index)
+        local ids = type(record) == "table" and record[2]
+        local plan = type(record) == "table" and record[3]
+        local valid = type(ids) == "table" and #ids > 0
+            and (plan == "Premium" or plan == "Admin" or plan == "Developer")
+        local allowed = {}
+        if valid then
+            for i, id in pairs(ids) do
+                if type(i) ~= "number" or i < 1 or i > #ids or i % 1 ~= 0
+                    or type(id) ~= "number" or id <= 0 or id > 9007199254740991 or id % 1 ~= 0 then
+                    valid = false
+                    break
+                end
+                allowed[id] = true
             end
+        end
+        if key and key ~= "" and valid and owners[key] == nil then
+            owners[key] = {plan = plan, allowed = allowed}
         else
-            warn("[Areum] Ignoring invalid key record at row", index)
+            if key and key ~= "" then owners[key] = false end
+            warn("[Areum] Disabled invalid or duplicate key at row", index)
         end
     end
 
@@ -77,9 +80,9 @@ function Auth.new(data)
         local state = self:Status()
         if state.status ~= "ready" then return state end
         local key = type(submitted) == "string" and submitted:match("^%s*(.-)%s*$") or ""
-        local owner = owners[digest(key)]
-        if owner == userId then
-            return {status = "accepted", plan = "Premium"}
+        local owner = owners[key]
+        if owner and owner.allowed[userId] then
+            return {status = "accepted", plan = owner.plan}
         end
         if owner then
             terminated = true
