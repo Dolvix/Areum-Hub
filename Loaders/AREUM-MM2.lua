@@ -1058,6 +1058,9 @@ local function DetermineRole(player: Player, character: Model?)
 end
 
 -- Client-side effects share the existing tick and are discarded on unload.
+-- Tween travel temporarily owns character collisions. Release manual changes
+-- before it snapshots the character, then resume after its cleanup.
+local traveling, releaseNoclip = false, nil
 local function createLocalEffects()
     local localPlayer = Players.LocalPlayer
     local collection = game:GetService("CollectionService")
@@ -1102,6 +1105,94 @@ local function createLocalEffects()
     end
 
     -- The top of this four-stud slab is exactly ten studs above destruction.
+    local clipCharacter, clipConnection, addedClipPart, platform, heightY, unsupported
+    local original = {}
+    local probe = RaycastParams.new()
+    probe.RespectCanCollide = true
+    local function removeSupport()
+        if platform then platform:Destroy() end
+        platform, heightY, unsupported = nil, nil, nil
+    end
+    releaseNoclip = function()
+        if clipConnection then clipConnection:Disconnect() end
+        if addedClipPart then addedClipPart:Disconnect() addedClipPart = nil end
+        clipConnection, clipCharacter = nil, nil
+        removeSupport()
+        for part, previous in pairs(original) do
+            if part.Parent then part.CanCollide = previous end
+        end
+        table.clear(original)
+    end
+
+    local function support(root, humanoid, dt)
+        local position = root.Position
+        local leg = clipCharacter:FindFirstChild("Left Leg")
+        local offset = root.Size.Y / 2 + humanoid.HipHeight + (leg and leg.Size.Y or 0)
+        local feet = position.Y - offset
+        if not platform then
+            platform = Instance.new("Part")
+            platform.Name = "Underplayer"
+            platform.Size = Vector3.new(6, 0.5, 6)
+            platform.Anchored, platform.CanCollide, platform.CanQuery = true, false, false
+            platform.Transparency, platform.CastShadow, platform.CanTouch = 1, false, false
+            probe.FilterDescendantsInstances = {clipCharacter, folder}
+            heightY, unsupported = feet, 0
+        end
+        local hit = workspace:Raycast(position, Vector3.new(0, -offset - 1, 0), probe)
+        if hit and hit.Normal.Y > 0.5 and hit.Position.Y <= feet + 0.75 then
+            heightY, unsupported = hit.Position.Y, 0
+        else
+            local before = unsupported
+            unsupported += dt
+            -- Lower at two studs per second only after the grace period.
+            local descent = math.max(0, unsupported - math.max(2, before)) * 2
+            heightY = math.max(heightY - descent, workspace.FallenPartsDestroyHeight + 10)
+        end
+        platform.Position = Vector3.new(position.X, heightY - 0.25, position.Z)
+        if not platform.Parent then platform.Parent = folder end
+        -- Noclip parts cannot physically collide with the support. Enforce
+        -- its top surface without cancelling horizontal motion or jumps.
+        if feet <= heightY + 0.02 then
+            if feet < heightY then root.CFrame += Vector3.new(0, heightY - feet, 0) end
+            local v = root.AssemblyLinearVelocity
+            if v.Y < 0 then root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z) end
+        end
+    end
+
+    local function noclip(character, values)
+        local safe = activePlan == "Premium" and values.safe_noclip
+        if clipCharacter and (clipCharacter ~= character or traveling or not (values.noclip or safe)) then
+            releaseNoclip()
+        end
+        if clipConnection or traveling or not character or not (values.noclip or safe) then return end
+        local root = character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if not root or not humanoid or humanoid.Health <= 0 then return end
+        clipCharacter = character
+        local function track(part)
+            if part:IsA("BasePart") and original[part] == nil then original[part] = part.CanCollide end
+        end
+        addedClipPart = character.DescendantAdded:Connect(track)
+        for _, part in ipairs(character:GetDescendants()) do track(part) end
+        clipConnection = game:GetService("RunService").PreSimulation:Connect(function(dt)
+            local protect = activePlan == "Premium" and values.safe_noclip
+            if stopped or traveling or localPlayer.Character ~= character or root.Parent ~= character
+                or humanoid.Health <= 0 or not (values.noclip or protect) then
+                releaseNoclip()
+                return
+            end
+            for part, previous in pairs(original) do
+                if not part:IsDescendantOf(character) then
+                    if part.Parent then part.CanCollide = previous end
+                    original[part] = nil
+                elseif part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+            if protect then support(root, humanoid, dt) elseif platform then removeSupport() end
+        end)
+    end
+
     local floor
     local function antiVoid(character, enabled)
         local root = enabled and character and character:FindFirstChild("HumanoidRootPart")
@@ -1486,12 +1577,14 @@ local function createLocalEffects()
             or values.esp_murderer or values.esp_sheriff
         local roster = needsVisuals and Players:GetPlayers() or nil
         movement(character, values)
+        noclip(character, values)
         antiVoid(character, values.anti_void)
         antiFling(values.anti_fling)
         visuals(values, needsVisuals and roster or nil)
     end
 
     local function cleanup()
+        releaseNoclip()
         antiFling(false)
         folder:Destroy()
         clearTracers()
@@ -1504,7 +1597,7 @@ local function createLocalEffects()
 end
 
 local updateEffects, clearEffects
-local updateCoins, clearCoins, stopCoins
+local updateCoins, clearCoins, stopCoins, syncAntiKick
 
 local killEveryone
 -- Called once after the configured bag limit is reached and movement has stopped.
@@ -1893,7 +1986,7 @@ local function showPremiumPlan()
 
     local perks = {
         {"Auto-Farm +", "Choose more farming methods and fine-tune your speed."},
-        {"Anti-Kick  ·  Planned", "Designed to reduce interruptions during long sessions."},
+        {"Anti-Kick", "Disables coin touches while Autofarm is off."},
         {"Trading+  ·  Planned", "Compare item values in a clearer trade view before accepting."},
     }
     for i, perk in ipairs(perks) do
@@ -2217,7 +2310,7 @@ local function stopSession()
     runtime.Running = false
     if clearXP then clearXP() end
     if clearCoins then clearCoins() end
-    updateCoins, clearCoins, stopCoins = nil, nil, nil
+    updateCoins, clearCoins, stopCoins, syncAntiKick = nil, nil, nil, nil
     runtime.finished_collecting, runtime.all_session_coins_collected = nil, nil
     if premiumView then premiumView.destroy() end
     if clearNavigation then
@@ -2658,6 +2751,7 @@ local function createCoinTracker()
 
     -- Only the local avatar is affected. Restore normal floor contact between moves.
     local function restoreCollision()
+        traveling = false
         if simulation then simulation:Disconnect() end
         if addedPart then addedPart:Disconnect() end
         simulation, addedPart = nil, nil
@@ -2668,6 +2762,8 @@ local function createCoinTracker()
     end
 
     local function beginTravel(character)
+        traveling = true
+        releaseNoclip()
         local function track(part)
             if part:IsA("BasePart") and originalCollision[part] == nil then
                 originalCollision[part] = part.CanCollide
@@ -2722,6 +2818,45 @@ local function createCoinTracker()
             end
         end
         return nil
+    end
+
+    -- Watch the container independently of character life and coin availability.
+    local watched, coinAdded, coinRemoved
+    local originals = {}
+    local function suppressTouch(coin)
+        if not watched or coin.Parent ~= watched or coin.Name ~= "Coin_Server"
+            or not coin:IsA("BasePart") or originals[coin] then return end
+        local record = {canTouch = coin.CanTouch}
+        originals[coin] = record
+        coin.CanTouch = false
+        record.changed = coin:GetPropertyChangedSignal("CanTouch"):Connect(function()
+            if originals[coin] == record and coin.CanTouch then coin.CanTouch = false end
+        end)
+    end
+    local function restoreTouch(coin)
+        local record = originals[coin]
+        if not record then return end
+        originals[coin] = nil
+        record.changed:Disconnect()
+        if coin.CanTouch ~= record.canTouch then coin.CanTouch = record.canTouch end
+    end
+    local function setAntiKick(values)
+        local folder
+        if values and activePlan == "Premium" and values.anti_kick and not values.autofarm_process then
+            folder = getContainer()
+        end
+        if watched == folder then return end
+        if watched then
+            coinAdded:Disconnect()
+            coinRemoved:Disconnect()
+            for coin in pairs(originals) do restoreTouch(coin) end
+        end
+        watched = folder
+        if watched then
+            coinAdded = watched.ChildAdded:Connect(suppressTouch)
+            coinRemoved = watched.ChildRemoved:Connect(restoreTouch)
+            for _, coin in ipairs(watched:GetChildren()) do suppressTouch(coin) end
+        end
     end
 
     local function cancelMove(keepHidden)
@@ -2995,6 +3130,7 @@ local function createCoinTracker()
     end
 
     local function update(values)
+        setAntiKick(values)
         local mode = values.autofarm_mode
         if activeMode ~= mode then
             if running then stop() end
@@ -3073,13 +3209,14 @@ local function createCoinTracker()
     end
 
     local function cleanup()
+        setAntiKick(nil)
         stop()
         aliveChanged:Disconnect()
         removing:Disconnect()
         if labelChanged then labelChanged:Disconnect() end
         labelChanged, label = nil, nil
     end
-    return update, cleanup, stop
+    return update, cleanup, stop, setAntiKick
 end
 
 
@@ -3200,7 +3337,7 @@ local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects = createLocalEffects()
     updateNavigation, clearNavigation, goToLobby = createNavigation()
-    updateCoins, clearCoins, stopCoins = createCoinTracker()
+    updateCoins, clearCoins, stopCoins, syncAntiKick = createCoinTracker()
     local checkRejoin = createRejoinCheck()
     syncSessionStats(parameters.autofarm_process)
     updateXP, clearXP = createXPTracker()
@@ -3413,8 +3550,18 @@ local function syncEntry(entry)
     local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if entry.id == "anti_kick" or entry.id == "autofarm_process" then
+        if parameters.autofarm_process and parameters.anti_kick then
+            runtime.Set("anti_kick", false)
+        end
+        if syncAntiKick then syncAntiKick(parameters) end
+    end
     if value == true then
-        if entry.id == "reset_on_finish" and parameters.goto_lobby_on_finished then
+        if entry.id == "noclip" and parameters.safe_noclip then
+            runtime.Set("safe_noclip", false)
+        elseif entry.id == "safe_noclip" and parameters.noclip then
+            runtime.Set("noclip", false)
+        elseif entry.id == "reset_on_finish" and parameters.goto_lobby_on_finished then
             runtime.Set("goto_lobby_on_finished", false)
         elseif entry.id == "goto_lobby_on_finished" and parameters.reset_on_finish then
             runtime.Set("reset_on_finish", false)
@@ -3586,6 +3733,7 @@ local function validateConfig(config)
     config.values.autofarm_mode = table.find(farmModes, previous) and previous or farmModes[1]
     config.activeStrategy = nil
     config.values.autofarm_mode_premium = nil
+    if config.values.autofarm_process == true then config.values.anti_kick = false end
     if config.values.goto_lobby_on_finished == nil then
         config.values.goto_lobby_on_finished = false
     elseif config.values.goto_lobby_on_finished == true then
@@ -4256,7 +4404,7 @@ local function buildAutofarm(Autofarm)
     })
 
     setting(Autofarm, "goto_lobby_on_finished", "Toggle", {
-        Name = "TP Lobby when Finished",
+        Name = "Go to Lobby when Finished",
         Default = false,
     })
 
@@ -4469,8 +4617,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Anti-kick Note:",
         Text = [[
-            This setting will try to prevent you from being kicked.
-            It tries to minimize coin collection to prevent position mismatches.
+            Disables coin touches locally. Starting Autofarm turns this off.
+            This does not prevent all kicks.
         ]]
     })
 
@@ -4489,8 +4637,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Safe Noclip Note:",
         Text = [[
-            This setting will try to prevent you from falling out of the map.
-            Can break on game updates ⚠
+            An invisible platform follows you. After 2 seconds over open space,
+            it lowers at 2 studs per second until you reach solid ground.
         ]]
     })
 
