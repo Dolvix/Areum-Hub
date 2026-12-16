@@ -1109,7 +1109,9 @@ local function createLocalEffects()
         override("JumpPower", values.jumppower and values.jumppower_strengh or nil)
     end
 
-    -- The top of this four-stud slab is exactly ten studs above destruction.
+    local clipInput = game:GetService("UserInputService")
+    local lastClipPosition, lastClipAlive
+    local fallSpeed, fastFallSpeed, riseSpeed = 8, 40, 24
     local clipCharacter, clipConnection, addedClipPart, platform, heightY, unsupported
     local original = {}
     local probe = RaycastParams.new()
@@ -1117,6 +1119,7 @@ local function createLocalEffects()
     local function removeSupport()
         if platform then platform:Destroy() end
         platform, heightY, unsupported = nil, nil, nil
+        lastClipPosition, lastClipAlive = nil, nil
     end
     releaseNoclip = function()
         if clipConnection then clipConnection:Disconnect() end
@@ -1134,6 +1137,11 @@ local function createLocalEffects()
         local leg = clipCharacter:FindFirstChild("Left Leg")
         local offset = root.Size.Y / 2 + humanoid.HipHeight + (leg and leg.Size.Y or 0)
         local feet = position.Y - offset
+        local alive = localPlayer:GetAttribute("Alive")
+        -- The server can move the character before or after changing Alive.
+        local relocated = not lastClipPosition or alive ~= lastClipAlive
+            or (position - lastClipPosition).Magnitude > 8
+            or position.Y < lastClipPosition.Y - 3
         if not platform then
             platform = Instance.new("Part")
             platform.Name = "Underplayer"
@@ -1143,25 +1151,36 @@ local function createLocalEffects()
             probe.FilterDescendantsInstances = {clipCharacter, folder}
             heightY, unsupported = feet, 0
         end
-        local hit = workspace:Raycast(position, Vector3.new(0, -offset - 1, 0), probe)
-        if hit and hit.Normal.Y > 0.5 and hit.Position.Y <= feet + 0.75 then
+        if relocated then heightY, unsupported = feet, 0 end
+        local axis = 0
+        if not clipInput:GetFocusedTextBox() then
+            if clipInput:IsKeyDown(Enum.KeyCode.E) then axis += 1 end
+            if clipInput:IsKeyDown(Enum.KeyCode.Q) then axis -= 1 end
+        end
+        local hit = axis == 0 and workspace:Raycast(position,
+            Vector3.new(0, -offset - (relocated and 12 or 1), 0), probe)
+        local minimum = workspace.FallenPartsDestroyHeight + 10
+        if axis ~= 0 then
+            local speed = axis > 0 and riseSpeed or -fastFallSpeed
+            heightY, unsupported = math.max(feet + speed * dt, minimum), 0
+        elseif hit and hit.Normal.Y > 0.5 and hit.Position.Y <= feet + 0.75 then
             heightY, unsupported = hit.Position.Y, 0
         else
             local before = unsupported
             unsupported += dt
-            -- Lower at two studs per second only after the grace period.
-            local descent = math.max(0, unsupported - math.max(2, before)) * 2
-            heightY = math.max(heightY - descent, workspace.FallenPartsDestroyHeight + 10)
+            local descent = math.max(0, unsupported - math.max(2, before)) * fallSpeed
+            heightY = math.max(heightY - descent, minimum)
         end
         platform.Position = Vector3.new(position.X, heightY - 0.25, position.Z)
         if not platform.Parent then platform.Parent = folder end
         -- Noclip parts cannot physically collide with the support. Enforce
         -- its top surface without cancelling horizontal motion or jumps.
-        if feet <= heightY + 0.02 then
-            if feet < heightY then root.CFrame += Vector3.new(0, heightY - feet, 0) end
+        if axis ~= 0 or feet <= heightY + 0.02 then
+            if axis ~= 0 or feet < heightY then root.CFrame += Vector3.new(0, heightY - feet, 0) end
             local v = root.AssemblyLinearVelocity
-            if v.Y < 0 then root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z) end
+            if axis ~= 0 or v.Y < 0 then root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z) end
         end
+        lastClipPosition, lastClipAlive = root.Position, alive
     end
 
     local function noclip(character, values)
@@ -1198,6 +1217,7 @@ local function createLocalEffects()
         end)
     end
 
+    -- The top of this four-stud slab is exactly ten studs above destruction.
     local floor
     local function antiVoid(character, enabled)
         local root = enabled and character and character:FindFirstChild("HumanoidRootPart")
@@ -4703,8 +4723,8 @@ local function buildPlayerTab(PlayerTab)
     PlayerTab:CreateInfoBox({
         Name = "Safe Noclip Note:",
         Text = [[
-            An invisible platform follows you. After 2 seconds over open space,
-            it lowers at 2 studs per second until you reach solid ground.
+            Hold E to rise or Q to descend quickly. Over open space, the
+            platform waits 2 seconds before lowering at 8 studs per second.
         ]]
     })
 
