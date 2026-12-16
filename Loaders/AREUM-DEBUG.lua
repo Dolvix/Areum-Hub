@@ -73,7 +73,7 @@ end
 
 local function loadAccess(stage)
     local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
-    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-1"}, stage)
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-3"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
     return auth, data
 end
@@ -144,27 +144,31 @@ end
 local function rememberKey(key)
     if not canStore then return end
     local ok = pcall(writeJson, keyPath, {userId = account, key = key})
-    if not ok then keyWarning = "Could not save your Premium key." end
+    if not ok then keyWarning = "Could not save your access key." end
 end
 
 -- A cache miss or revoked key must not cost a manual attempt. Check a fresh
 -- session against the current data, never a saved plan or access flag.
-local function resumePremium(auth, data)
+local function hasPremium(plan)
+    return plan == "Premium" or plan == "Admin" or plan == "Developer"
+end
+
+local function resumePlan(auth, data)
     if not canStore then return false end
     local ok, valid = pcall(function()
         if not isfile(keyPath) then return false end
         local saved = readJson(keyPath)
         if saved.userId == account and type(saved.key) == "string" then
             local result = auth.new(data):CheckKey(saved.key)
-            if result.status == "accepted" and result.plan == "Premium" then
-                return true
+            if result.status == "accepted" and hasPremium(result.plan) then
+                return result.plan
             end
         end
         forgetKey()
         return false
     end)
     if not ok then keyWarning = "Saved key unavailable. Redeem it again." end
-    return ok and valid == true
+    return ok and valid
 end
 
 -- Only a single filename is accepted. Paths cannot escape the profile directory.
@@ -530,7 +534,7 @@ local function createSplash()
                 TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
             })
         end
-        caption(blocked and "Access restricted" or "Premium key", 14)
+        caption(blocked and "Access restricted" or "Access key", 14)
         local input = make("TextBox", drawer, {
             Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
             BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
@@ -604,7 +608,7 @@ local function createSplash()
         else
             local enter, free = buttons.enter, buttons.free
             if canStore then
-                local note = caption("Premium keys are saved locally as plain text.", 116)
+                local note = caption("Access keys are saved locally as plain text.", 116)
                 note.TextSize = 12
                 note.TextColor3 = Color3.fromHex("B7B3C5")
                 note.TextWrapped = true
@@ -639,7 +643,7 @@ local function createSplash()
                 if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
                     enter:Destroy()
                     free:Destroy()
-                    if reply.status == "accepted" and reply.plan == "Premium" then
+                    if reply.status == "accepted" and hasPremium(reply.plan) then
                         rememberKey(key)
                     end
                     finish(reply)
@@ -733,9 +737,10 @@ local function authorize()
     local auth, data = loadAccess(stage)
     authSession = auth.new(data)
     local state = authSession:Status()
-    if state.status == "ready" and resumePremium(auth, data) then
-        stage("Access", "Premium key verified")
-        activePlan = "Premium"
+    local restored = state.status == "ready" and resumePlan(auth, data)
+    if restored then
+        stage("Access", restored .. " key verified")
+        activePlan = restored
         return true
     end
     stage("Access", state.ban and "Access restricted" or "Choose your plan")
@@ -750,7 +755,7 @@ local function authorize()
 
         local result = splash:requestKey(state)
         if type(result) ~= "table" then return false end
-        if result.status == "accepted" and (result.plan == "Free" or result.plan == "Premium") then
+        if result.status == "accepted" and (result.plan == "Free" or hasPremium(result.plan)) then
             state = authSession:Status()
             if state.status == "ready" then
                 activePlan = result.plan
@@ -1369,7 +1374,7 @@ local function buildConfigManager(tab)
         end
     end
 
-    tab:CreateSection("Saved Premium key")
+    tab:CreateSection("Saved access key")
     if canStore then
         tab:CreateInfoBox({
             Name = "Local sign-in",

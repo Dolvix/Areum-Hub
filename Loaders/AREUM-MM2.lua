@@ -81,7 +81,7 @@ end
 
 local function loadAccess(stage)
     local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
-    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-1"}, stage)
+    local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-3"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
     return auth, data
 end
@@ -152,27 +152,31 @@ end
 local function rememberKey(key)
     if not canStore then return end
     local ok = pcall(writeJson, keyPath, {userId = account, key = key})
-    if not ok then keyWarning = "Could not save your Premium key." end
+    if not ok then keyWarning = "Could not save your access key." end
 end
 
 -- A cache miss or revoked key must not cost a manual attempt. Check a fresh
 -- session against the current data, never a saved plan or access flag.
-local function resumePremium(auth, data)
+local function hasPremium(plan)
+    return plan == "Premium" or plan == "Admin" or plan == "Developer"
+end
+
+local function resumePlan(auth, data)
     if not canStore then return false end
     local ok, valid = pcall(function()
         if not isfile(keyPath) then return false end
         local saved = readJson(keyPath)
         if saved.userId == account and type(saved.key) == "string" then
             local result = auth.new(data):CheckKey(saved.key)
-            if result.status == "accepted" and result.plan == "Premium" then
-                return true
+            if result.status == "accepted" and hasPremium(result.plan) then
+                return result.plan
             end
         end
         forgetKey()
         return false
     end)
     if not ok then keyWarning = "Saved key unavailable. Redeem it again." end
-    return ok and valid == true
+    return ok and valid
 end
 
 -- Only a single filename is accepted. Paths cannot escape the profile directory.
@@ -194,7 +198,7 @@ local function fileName(path)
     return path:gsub("\\", "/"):match("([^/]+)$") or ""
 end
 
--- The Premium key is shared, but MM2 profiles and preferences are independent.
+-- The Access key is shared, but MM2 profiles and preferences are independent.
 local function prepareStorage()
     if type(isfolder) == "function" and type(makefolder) == "function" then
         ensureFolder()
@@ -544,7 +548,7 @@ local function createSplash()
                 TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
             })
         end
-        caption(blocked and "Access restricted" or "Premium key", 14)
+        caption(blocked and "Access restricted" or "Access key", 14)
         local input = make("TextBox", drawer, {
             Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
             BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
@@ -618,7 +622,7 @@ local function createSplash()
         else
             local enter, free = buttons.enter, buttons.free
             if canStore then
-                local note = caption("Premium keys are saved locally as plain text.", 116)
+                local note = caption("Access keys are saved locally as plain text.", 116)
                 note.TextSize = 12
                 note.TextColor3 = Color3.fromHex("B7B3C5")
                 note.TextWrapped = true
@@ -653,7 +657,7 @@ local function createSplash()
                 if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
                     enter:Destroy()
                     free:Destroy()
-                    if reply.status == "accepted" and reply.plan == "Premium" then
+                    if reply.status == "accepted" and hasPremium(reply.plan) then
                         rememberKey(key)
                     end
                     finish(reply)
@@ -747,9 +751,10 @@ local function authorize()
     local auth, data = loadAccess(stage)
     authSession = auth.new(data)
     local state = authSession:Status()
-    if state.status == "ready" and resumePremium(auth, data) then
-        stage("Access", "Premium key verified")
-        activePlan = "Premium"
+    local restored = state.status == "ready" and resumePlan(auth, data)
+    if restored then
+        stage("Access", restored .. " key verified")
+        activePlan = restored
         return true
     end
     stage("Access", state.ban and "Access restricted" or "Choose your plan")
@@ -764,7 +769,7 @@ local function authorize()
 
         local result = splash:requestKey(state)
         if type(result) ~= "table" then return false end
-        if result.status == "accepted" and (result.plan == "Free" or result.plan == "Premium") then
+        if result.status == "accepted" and (result.plan == "Free" or hasPremium(result.plan)) then
             state = authSession:Status()
             if state.status == "ready" then
                 activePlan = result.plan
@@ -1000,7 +1005,7 @@ local function applySky(preset, text)
         restoreSky()
         return true
     end
-    if preset == "Monochrome" and activePlan ~= "Premium" then
+    if preset == "Monochrome" and not hasPremium(activePlan) then
         Window:Notify({Title = "Premium required", Description = "Monochrome is a Premium skybox.", Icon = "Star"})
         return false
     end
@@ -1026,7 +1031,7 @@ local function applySky(preset, text)
 end
 
 local function setClock(hour)
-    if activePlan ~= "Premium" then return end
+    if not hasPremium(activePlan) then return end
     if originalClock == nil then originalClock = Lighting.ClockTime end
     Lighting.ClockTime = hour % 24
     appliedClock = Lighting.ClockTime
@@ -1160,7 +1165,7 @@ local function createLocalEffects()
     end
 
     local function noclip(character, values)
-        local safe = activePlan == "Premium" and values.safe_noclip
+        local safe = hasPremium(activePlan) and values.safe_noclip
         if clipCharacter and (clipCharacter ~= character or traveling or not (values.noclip or safe)) then
             releaseNoclip()
         end
@@ -1175,7 +1180,7 @@ local function createLocalEffects()
         addedClipPart = character.DescendantAdded:Connect(track)
         for _, part in ipairs(character:GetDescendants()) do track(part) end
         clipConnection = game:GetService("RunService").PreSimulation:Connect(function(dt)
-            local protect = activePlan == "Premium" and values.safe_noclip
+            local protect = hasPremium(activePlan) and values.safe_noclip
             if stopped or traveling or localPlayer.Character ~= character or root.Parent ~= character
                 or humanoid.Health <= 0 or not (values.noclip or protect) then
                 releaseNoclip()
@@ -1617,7 +1622,7 @@ local function finished_collecting(bagCount, sessionTotal)
     local character = user.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     if humanoid and humanoid.Health > 0 and user:GetAttribute("Alive") == true then
-        local started = parameters.kill_all_on_finish and activePlan == "Premium"
+        local started = parameters.kill_all_on_finish and hasPremium(activePlan)
             and killEveryone(user, character)
         if not started and user.Character == character then
             if parameters.goto_lobby_on_finished then
@@ -2069,7 +2074,7 @@ local premiumModes = {
 }
 
 local function modeLocked(mode)
-    return premiumModes[mode] == true and activePlan ~= "Premium"
+    return premiumModes[mode] == true and not hasPremium(activePlan)
 end
 
 local function createAfkView()
@@ -2601,13 +2606,13 @@ local function createNavigation()
     end
 
     local function rememberDeath()
-        if activePlan == "Premium" and lastPosition then
+        if hasPremium(activePlan) and lastPosition then
             runtime.LastDeathCFrame = lastPosition
         end
     end
 
     local function trackDeath()
-        if activePlan ~= "Premium" then return end
+        if not hasPremium(activePlan) then return end
         local root, human = getRoot(me)
         local alive = me:GetAttribute("Alive")
         if previousAlive == true and alive == false then rememberDeath() end
@@ -2646,7 +2651,7 @@ local function createNavigation()
             else
                 selectionNotice("Teleport", "Choose an available player or role.")
             end
-        elseif clicks.tp_death_pos and activePlan == "Premium" then
+        elseif clicks.tp_death_pos and hasPremium(activePlan) then
             if runtime.LastDeathCFrame then
                 moveTo(runtime.LastDeathCFrame.Position)
             else
@@ -2854,7 +2859,7 @@ local function createCoinTracker()
     end
     local function setAntiKick(values)
         local folder
-        if values and activePlan == "Premium" and values.anti_kick and not values.autofarm_process then
+        if values and hasPremium(activePlan) and values.anti_kick and not values.autofarm_process then
             folder = getContainer()
         end
         if watched == folder then return end
@@ -3244,7 +3249,7 @@ local function createRejoinCheck()
         if player == Players.LocalPlayer and placeId == game.PlaceId then failed() end
     end)
     return function(values)
-        if stopped or activePlan ~= "Premium" or not values.rejoin_on_player_count or pending then return end
+        if stopped or not hasPremium(activePlan) or not values.rejoin_on_player_count or pending then return end
         local now = os.clock()
         if now < nextCheck or not game:IsLoaded() then return end
         nextCheck = now + 1
@@ -3448,7 +3453,7 @@ local premiumIds = {
 }
 
 local function premiumLocked(id, title)
-    return activePlan ~= "Premium"
+    return not hasPremium(activePlan)
         and (premiumIds[id] == true or title:find("⭐", 1, true) ~= nil)
 end
 
@@ -3502,7 +3507,7 @@ local function createWindow(AreumUI)
         ToggleKey = Enum.KeyCode.LeftControl,
         Title = "Areum Hub",
         Theme = "Violet",
-        Premium = activePlan == "Premium",
+        Premium = hasPremium(activePlan),
         Size = Vector2.new(720, 470),
 
         Animations = true,
@@ -3700,11 +3705,11 @@ function runtime.Set(id, value)
         notifyPremium(value)
         return false
     end
-    if id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
+    if id == "skybox_preset" and value == "Monochrome" and not hasPremium(activePlan) then
         notifyPremium("Monochrome")
         return false
     end
-    if id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
+    if id == "theme" and value == "Cosmo" and not hasPremium(activePlan) then
         notifyPremium("Cosmo")
         return false
     end
@@ -3856,7 +3861,7 @@ end
 local function applyConfig(config)
     validateConfig(config)
     Window:SetAnimations(config.values.animations)
-    if activePlan ~= "Premium" and config.values.skybox_preset == "Monochrome" then
+    if not hasPremium(activePlan) and config.values.skybox_preset == "Monochrome" then
         notifyPremium("Monochrome")
     end
     for _, entry in ipairs(settings) do
@@ -3869,9 +3874,9 @@ local function applyConfig(config)
         if entry.id == "autofarm_mode" and modeLocked(value) then
             notifyPremium(value)
             value = farmModes[1]
-        elseif entry.id == "skybox_preset" and value == "Monochrome" and activePlan ~= "Premium" then
+        elseif entry.id == "skybox_preset" and value == "Monochrome" and not hasPremium(activePlan) then
             value = "None"
-        elseif entry.id == "theme" and value == "Cosmo" and activePlan ~= "Premium" then
+        elseif entry.id == "theme" and value == "Cosmo" and not hasPremium(activePlan) then
             value = "Violet"
             notifyPremium("Cosmo")
         elseif entry.id == "background" and Window:GetTheme() == "Cosmo" then
@@ -3906,7 +3911,7 @@ local function applyConfig(config)
         restoreSky()
         runtime.Set("skybox_preset", "None")
     end
-    if config.clockOverride and activePlan == "Premium" then
+    if config.clockOverride and hasPremium(activePlan) then
         setClock(parameters.clock_time)
     else
         restoreClock()
@@ -4326,7 +4331,7 @@ local function buildConfigManager(tab)
         end
     end
 
-    tab:CreateSection("Saved Premium key")
+    tab:CreateSection("Saved access key")
     if canStore then
         tab:CreateInfoBox({
             Name = "Local sign-in",
@@ -4800,7 +4805,7 @@ local function buildVisuals(Visuals)
         Callback = previewSky,
         PremiumItems = {Monochrome = true},
         CanSelect = function(name, silent)
-            if name ~= "Monochrome" or activePlan == "Premium" then return true end
+            if name ~= "Monochrome" or hasPremium(activePlan) then return true end
             if not silent then notifyPremium("Monochrome") end
             return false
         end,
@@ -4978,7 +4983,7 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
     setting(Appearance, "theme", "Dropdown", {
         PremiumItems = {Cosmo = true},
         CanSelect = function(name, silent)
-            if name ~= "Cosmo" or activePlan == "Premium" then return true end
+            if name ~= "Cosmo" or hasPremium(activePlan) then return true end
             if not silent then notifyPremium("Cosmo") end
             return false
         end,
