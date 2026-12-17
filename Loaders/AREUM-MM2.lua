@@ -8,6 +8,8 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
+local LOADER_VERSION = 201.1
+local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
         name = "Areum UI",
@@ -80,7 +82,7 @@ local function loadLibrary(entry, stage)
 end
 
 local function loadAccess(stage)
-    local root = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
+    local root = releaseRoot
     local auth = loadLibrary({name = "Areum Auth", url = root .. "AREUM-AUTH.lua", version = "owner-3"}, stage)
     local data = loadLibrary({name = "Areum Data", url = root .. "AREUM-DATA.lua"}, stage)
     return auth, data
@@ -221,7 +223,7 @@ local function listConfigs()
 end
 
 local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-local authSession
+local authSession, accessModule
 local activePlan
 
 local months = {
@@ -311,6 +313,37 @@ local function createAction(parent, title, position, size, background, foregroun
     make("UICorner", button, {CornerRadius = UDim.new(0, 9)})
     button.Activated:Connect(playClick)
     return button
+end
+
+local function banPopup(parent, ban, close)
+    local card = panel(parent, dim(0.5, 0, 0.5, 0), px(380, 250), "201D2B", 15)
+    card.AnchorPoint, card.ZIndex = Vector2.new(0.5, 0.5), 500
+    local scale = make("UIScale", card, {})
+    local function fit()
+        local area = parent.AbsoluteSize
+        scale.Scale = math.max(0.1, math.min(1, area.X / 410, area.Y / 280))
+    end
+    fit()
+    parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    make("TextLabel", card, {
+        Position = px(16, 16), Size = dim(1, -32, 0, 32), BackgroundTransparency = 1,
+        Text = "Access restricted", Font = Enum.Font.GothamBold, TextSize = 21,
+        TextColor3 = Color3.fromHex("FFA6AE"),
+    })
+    local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
+    local expiry = ban.UnbanDate and ("Unban date: " .. formatDate(ban.UnbanDate)) or "This ban is permanent."
+    local body = make("ScrollingFrame", card, {
+        Position = px(20, 58), Size = dim(1, -40, 0, 116), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = px(0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    })
+    make("TextLabel", body, {
+        Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
+        Text = "You are banned from this loader.\n\nReason: " .. (reason ~= "" and reason or "No reason given.")
+            .. "\n" .. expiry, TextColor3 = Color3.fromHex("F4F2FB"), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamMedium, TextSize = 15,
+    })
+    createAction(card, "Okay", px(20, 188), dim(1, -40, 0, 42), "B32940", "FFFFFF").Activated:Once(close)
 end
 
 local function createAccessButtons(drawer, blocked)
@@ -521,7 +554,15 @@ local function createSplash()
     -- clipping frame, so the loading card remains readable during the reveal.
     function splash:requestKey(state)
         local ban = state.ban
-        local blocked = ban ~= nil or state.status == "terminated"
+        if ban then
+            stack.Visible = false
+            local acknowledged = Instance.new("BindableEvent")
+            banPopup(viewport, ban, function() acknowledged:Fire() end)
+            acknowledged.Event:Wait()
+            acknowledged:Destroy()
+            return "cancel"
+        end
+        local blocked = state.status == "terminated"
         local height = blocked and 280 or (canStore and 274 or 242)
         local extra = height + 10
         local groupScale = make("UIScale", stack, {Scale = 1})
@@ -599,20 +640,8 @@ local function createSplash()
                 ScrollingDirection = Enum.ScrollingDirection.Y,
                 CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
             })
-            local notice
-            if ban then
-                local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
-                if reason == "" then reason = "No reason given." end
-                notice = "User is banned from using this loader.\nReason: " .. reason
-                if ban.UnbanDate then
-                    notice ..= "\nYou will be unbanned on " .. formatDate(ban.UnbanDate) .. "."
-                else
-                    notice ..= "\nThis ban is permanent."
-                end
-            else
-                notice = "This key is assigned to another Roblox account. "
-                    .. "Your session has ended. Reload the script to continue."
-            end
+            local notice = "This key is assigned to another Roblox account. "
+                .. "Your session has ended. Reload the script to continue."
             make("TextLabel", message, {
                 Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
                 Text = notice, TextWrapped = true, TextColor3 = errorColor,
@@ -749,6 +778,7 @@ end
 -- Recheck access after selection and before loading any main UI modules.
 local function authorize()
     local auth, data = loadAccess(stage)
+    accessModule = auth
     authSession = auth.new(data)
     local state = authSession:Status()
     local restored = state.status == "ready" and resumePlan(auth, data)
@@ -762,7 +792,7 @@ local function authorize()
         if state.status == "banned" or state.status == "terminated" then
             local message = state.status == "banned" and "Access restricted" or "Session terminated"
             splash:update("Access", message, started, total)
-            splash:requestKey(state) -- Only Unload is available.
+            splash:requestKey(state)
             return false
         end
         if state.status ~= "ready" then return false end
@@ -2394,6 +2424,7 @@ local function stopSession()
 end
 
 local function attachSession(window)
+    runtime.LoaderVersion = LOADER_VERSION
     runtime.Plan = activePlan
     _G.AreumMM2 = runtime
 
@@ -2442,8 +2473,10 @@ local function killPlayer(player: Player, character: Model, user: Player, user_c
 
                 task.spawn(function()
                     for v = 1, 2 do
+                        if stopped then return end
                         user_character.Humanoid:EquipTool(knife)
                         task.wait(0.15)
+                        if stopped then return end
                         user_character.Knife:Activate()
                         task.wait(0.75)
                     end
@@ -2451,6 +2484,7 @@ local function killPlayer(player: Player, character: Model, user: Player, user_c
 
                 task.spawn(function()
                     for i = 1, 20 do
+                        if stopped then return end
                         character.HumanoidRootPart.CFrame = user_character.HumanoidRootPart.CFrame * CFrame.new(0, 0, -2)
                         task.wait(0.1)
                     end
@@ -3130,7 +3164,7 @@ local function createCoinTracker()
                     move("rise", destination, "pause")
                 elseif nextPhase == "pause" then
                     arrived = os.clock()
-                    task.delay(0.1, function()
+                    task.delay(0.2, function()
                         if hidden ~= route or route.phase ~= "pause" then return end
                         move("return", destination + route.offset, "ready")
                     end)
@@ -3429,12 +3463,125 @@ local function trackRoundRewards()
     return observeRound
 end
 
+-- A remote ban ends the session now. Only the acknowledgement remains interactive.
+local function blockLoader(ban)
+    if stopped or Window.Destroyed then return end
+    local gui, main = Window.ScreenGui, Window.MainFrame
+    Window.ConfirmingUnload = true
+    Window.drag = nil
+    stopSession()
+    local focused = game:GetService("UserInputService"):GetFocusedTextBox()
+    if focused and focused:IsDescendantOf(gui) then focused:ReleaseFocus(false) end
+    for _, child in ipairs(gui:GetChildren()) do
+        if child:IsA("GuiObject") then
+            child.Interactable = false
+            if child ~= Window.Root then child.Visible = false end
+        end
+    end
+    for _, child in ipairs(Window.Root:GetChildren()) do
+        if child:IsA("GuiObject") and child ~= main then child.Visible = false end
+    end
+    gui.Enabled = true
+    Window.IsOpen = true
+    Window:_tween(Window.WindowScale, "Scale", 1, 0)
+    Window:_tween(main, "Size", Window.ExpandedSize or main.Size, 0)
+    Window:_tween(main, "Position", UDim2.fromScale(0.5, 0.5), 0)
+    main.Interactable = false
+    main.Visible = true
+    local shade = panel(main, px(0, 0), UDim2.fromScale(1, 1), "070510", 13)
+    shade.BackgroundTransparency, shade.ZIndex = 0.28, 500
+    local overlay = make("Frame", gui, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1000,
+    })
+    banPopup(overlay, ban, function()
+        Window.ConfirmingUnload = false
+        Window:Destroy()
+    end)
+end
+
+local function createReleaseCheck()
+    local nextCheck, pending, dismissed, card, advertised = 0, false, nil, nil, nil
+    local function current()
+        return not stopped and not Window.Destroyed and _G.AreumMM2 == runtime
+    end
+    local function offer(version)
+        if dismissed == version or (card and advertised == version) then return end
+        if card then card:Destroy() end
+        advertised = version
+        local notice = panel(Window.ScreenGui, dim(1, -14, 1, -14), dim(1, -28, 0, 116), "201D2B", 12)
+        card = notice
+        notice.AnchorPoint, notice.ZIndex, notice.Active = Vector2.new(1, 1), 150, true
+        make("UISizeConstraint", notice, {MaxSize = Vector2.new(330, 116)})
+        local label = make("TextLabel", notice, {
+            Position = px(15, 8), Size = dim(1, -30, 0, 55), BackgroundTransparency = 1,
+            Font = Enum.Font.GothamMedium, TextSize = 14, TextWrapped = true,
+            TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left,
+            Text = "Loader update available\nVersion " .. LOADER_VERSION .. " → " .. version,
+        })
+        local later = createAction(notice, "Later", px(14, 66), dim(0.5, -19, 0, 36), "393745", "FFFFFF")
+        local reload = createAction(notice, "Reload", dim(0.5, 5, 0, 66), dim(0.5, -19, 0, 36), "A48AE2", "14131B")
+        local loading = false
+        later.Activated:Connect(function()
+            if loading or not current() then return end
+            dismissed, card = version, nil
+            notice:Destroy()
+        end)
+        reload.Activated:Connect(function()
+            if loading or not current() then return end
+            loading, reload.Text = true, "Loading..."
+            local ok, chunk = pcall(function()
+                local source = game:HttpGet(releaseRoot .. "Loaders/AREUM-MM2.lua?v=" .. version)
+                local build = tonumber(source:match("local%s+LOADER_VERSION%s*=%s*(%d+)"))
+                if not build or build < version then return nil end
+                return loadstring(source, "@AREUM-MM2")
+            end)
+            if not current() or card ~= notice then return end
+            if not ok or not chunk or (flushBeforeExit and not flushBeforeExit()) then
+                label.Text = "Reload unavailable. Your current session is still running."
+                loading, reload.Text = false, "Retry"
+                return
+            end
+            Window:Destroy()
+            task.defer(chunk)
+        end)
+    end
+    return function(enabled)
+        if not enabled then nextCheck = 0 return end
+        if pending or os.clock() < nextCheck then return end
+        local first = nextCheck == 0
+        nextCheck, pending = os.clock() + 60, true
+        task.defer(function()
+            local ok, state, version = pcall(function()
+                local data = loadLibrary({
+                    name = "Areum Data", url = releaseRoot .. "AREUM-DATA.lua?t=" .. os.time(),
+                }, function() end)
+                return accessModule.new(data):Status(), tonumber(data.LoaderVersion)
+            end)
+            pending = false
+            if not current() then return end
+            if ok and state.status == "banned" then
+                blockLoader(state.ban)
+                return
+            end
+            if not parameters.fetch_version then return end
+            if ok and version and version > LOADER_VERSION and version % 1 == 0 then
+                offer(version)
+            elseif first then
+                local message = if ok and version then "No newer loader available."
+                    else "Version unavailable. Retrying in 60 seconds."
+                Window:Notify({Title = "Fetch Version", Description = message, Icon = "Info"})
+            end
+        end)
+    end
+end
+
 local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects, findDrop = createLocalEffects()
     updateNavigation, clearNavigation, goToLobby = createNavigation()
     updateCoins, clearCoins, stopCoins, syncAntiKick = createCoinTracker()
     local checkRejoin = createRejoinCheck()
+    local checkRelease = createReleaseCheck()
     syncSessionStats(parameters.autofarm_process)
     updateXP, clearXP = createXPTracker()
     updateXP()
@@ -3452,6 +3599,7 @@ local function startMainLoop()
                 break
             end
             runtime.Tick += 1
+            checkRelease(parameters.fetch_version)
             observeRound()
             updateXP()
             syncSessionStats(parameters.autofarm_process)
@@ -3592,7 +3740,7 @@ local function createWindow(AreumUI)
 end
 
 local function libraryInfo(AreumUI)
-    return "Version: " .. AreumUI.Version
+    return "Loader version: " .. LOADER_VERSION .. "   |   UI version: " .. AreumUI.Version
         .. "\nDeveloper: Areum"
         .. "\nPlan: " .. activePlan
         .. "\nTheme: " .. Window:GetTheme()
@@ -3825,6 +3973,7 @@ end
 -- Validate the entire record before changing a single control.
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
+    if config.values.fetch_version == nil then config.values.fetch_version = false end
     -- Older profiles used two dropdowns and recorded the active one separately.
     local previous = config.activeStrategy or config.values.autofarm_mode
     config.values.autofarm_mode = table.find(farmModes, previous) and previous or farmModes[1]
@@ -4398,6 +4547,10 @@ local function buildHome(Home, AreumUI)
     })
 
     roleBox = Home:CreateInfoBox({Name = "Your role", Text = "Unknown"})
+    setting(Home, "fetch_version", "Toggle", {
+        Name = "Fetch Version",
+        Default = false,
+    })
     refreshRole()
 
     Home:CreateSection("Navigation")
@@ -5266,7 +5419,7 @@ local function buildInterface(AreumUI)
 
     stage("Interface", "Connecting shortcuts")
     buildSettings(Settings)
-    return AreumUI.Version
+    return LOADER_VERSION
 end
 
 local function start()
@@ -5317,4 +5470,4 @@ Window:Notify({
 })
 
 if keyWarning then configNotice(keyWarning, true) end
-print("[AreumUI] Loaded version", result)
+print("[AreumUI] Loaded MM2 loader version", result)
