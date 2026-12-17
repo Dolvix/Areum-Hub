@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 201.1
+local LOADER_VERSION = 202.4
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -315,37 +315,6 @@ local function createAction(parent, title, position, size, background, foregroun
     return button
 end
 
-local function banPopup(parent, ban, close)
-    local card = panel(parent, dim(0.5, 0, 0.5, 0), px(380, 250), "201D2B", 15)
-    card.AnchorPoint, card.ZIndex = Vector2.new(0.5, 0.5), 500
-    local scale = make("UIScale", card, {})
-    local function fit()
-        local area = parent.AbsoluteSize
-        scale.Scale = math.max(0.1, math.min(1, area.X / 410, area.Y / 280))
-    end
-    fit()
-    parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-    make("TextLabel", card, {
-        Position = px(16, 16), Size = dim(1, -32, 0, 32), BackgroundTransparency = 1,
-        Text = "Access restricted", Font = Enum.Font.GothamBold, TextSize = 21,
-        TextColor3 = Color3.fromHex("FFA6AE"),
-    })
-    local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
-    local expiry = ban.UnbanDate and ("Unban date: " .. formatDate(ban.UnbanDate)) or "This ban is permanent."
-    local body = make("ScrollingFrame", card, {
-        Position = px(20, 58), Size = dim(1, -40, 0, 116), BackgroundTransparency = 1,
-        BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = px(0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    })
-    make("TextLabel", body, {
-        Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true,
-        Text = "You are banned from this loader.\n\nReason: " .. (reason ~= "" and reason or "No reason given.")
-            .. "\n" .. expiry, TextColor3 = Color3.fromHex("F4F2FB"), BackgroundTransparency = 1,
-        Font = Enum.Font.GothamMedium, TextSize = 15,
-    })
-    createAction(card, "Okay", px(20, 188), dim(1, -40, 0, 42), "B32940", "FFFFFF").Activated:Once(close)
-end
-
 local function createAccessButtons(drawer, blocked)
     local full = dim(1, -40, 0, 42)
     local half = dim(0.5, -25, 0, 42)
@@ -478,6 +447,150 @@ local function createHubLogo(parent, position, size)
     return logo
 end
 
+-- Shared by the startup ban check and the in-session lock screen.
+local function banPopup(parent, ban, close)
+    local center = Vector2.new(0.5, 0.5)
+    local white = Color3.fromHex("FFFFFF")
+    local stack = make("Frame", parent, {
+        Name = "Termination", AnchorPoint = center, Position = dim(0.5, 0, 0.5, 0),
+        Size = px(436, 416), BackgroundTransparency = 1, ZIndex = 500,
+    })
+    local scale = make("UIScale", stack, {})
+    local function fit()
+        local area = parent.AbsoluteSize
+        scale.Scale = math.max(0.1, math.min(1, area.X / 464, area.Y / 444))
+    end
+    fit()
+    local resize = parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    local function plate(name, y, height)
+        local group = make("CanvasGroup", stack, {
+            Name = name, Position = px(0, y + 16), Size = px(436, height),
+            BackgroundTransparency = 1, GroupTransparency = 1,
+        })
+        local surface = panel(group, px(1, 1), dim(1, -2, 1, -2), "050505", 16)
+        make("UIStroke", surface, {Color = Color3.fromHex("393939"), Thickness = 1})
+        return group, surface
+    end
+    local top, header = plate("Brand", 0, 70)
+    local bottom, card = plate("Restriction", 82, 334)
+    local function label(owner, value, x, y, width, height, size, font, color)
+        return make("TextLabel", owner, {
+            Position = px(x, y), Size = px(width, height), Text = value, TextSize = size,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromHex(color),
+            BackgroundTransparency = 1, Font = font, ZIndex = 3,
+        })
+    end
+    createHubLogo(header, px(22, 16), 36)
+    label(header, "Areum Hub", 71, 0, 300, 68, 21, Enum.Font.GothamBold, "FFFFFF")
+    label(card, "Terminated", 24, 21, 380, 46, 34, Enum.Font.GothamBold, "FFFFFF")
+    local reason = tostring(ban.Reason or ""):match("^%s*(.-)%s*$")
+    if reason == "" then reason = "No reason given." end
+    local duration = ban.UnbanDate and ("Until " .. formatDate(ban.UnbanDate)
+        .. os.date(" at %H:%M UTC", ban.UnbanDate)) or "Permanent"
+    local body = make("ScrollingFrame", card, {
+        Position = px(25, 82), Size = px(384, 74), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = px(0, 0), ZIndex = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+    })
+    local message = label(body, reason, 0, 0, 376, 0, 17, Enum.Font.GothamMedium, "EEEEEE")
+    message.AutomaticSize, message.TextWrapped = Enum.AutomaticSize.Y, true
+    local expiry = label(card, duration, 25, 163, 384, 28, 14, Enum.Font.GothamMedium, "BEBEBE")
+    message.MaxVisibleGraphemes, expiry.MaxVisibleGraphemes = 0, 0
+    local appeal = label(card, ban.Appeal or "You can appeal this ban on the Areum Hub Discord server.",
+        25, 193, 384, 58, 14, Enum.Font.GothamMedium, "D4D4D4")
+    appeal.TextWrapped = true
+    local okay = createAction(card, "Okay", px(24, 266), px(386, 44), "F3F3F3", "090909")
+    okay.ZIndex, okay.TextSize, okay.Font = 4, 15, Enum.Font.GothamBold
+    okay.TextXAlignment = Enum.TextXAlignment.Left
+    make("UIPadding", okay, {PaddingLeft = UDim.new(0, 16)})
+
+    -- Fixed constellation topology keeps the per-frame work bounded.
+    local nodes, edges = {}, {}
+    local rng = Random.new(1428)
+    local function constellation(surface, cols, rows, left, width, height)
+        local field = make("Frame", surface, {
+            Name = "CosmoNetwork", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+            ClipsDescendants = true, ZIndex = 1,
+        })
+        for row = 1, rows do
+            for col = 1, cols do
+                local index = #nodes + 1
+                local size = rng:NextInteger(2, 4)
+                local dot = panel(field, px(0, 0), px(size, size), "FFFFFF", 4)
+                dot.AnchorPoint, dot.ZIndex = center, 2
+                local node = {
+                    dot = dot, phase = rng:NextNumber(0, math.pi * 2),
+                    x = left + (col - 0.5 + rng:NextNumber(-0.25, 0.25)) * width / cols,
+                    y = (row - 0.5 + rng:NextNumber(-0.24, 0.24)) * height / rows,
+                    opacity = 0.08 + 0.55 * (col / cols) ^ 2,
+                }
+                nodes[index] = node
+                local function link(other)
+                    local line = make("Frame", field, {
+                        AnchorPoint = center, BorderSizePixel = 0, BackgroundColor3 = white,
+                    })
+                    table.insert(edges, {a = node, b = nodes[other], line = line})
+                end
+                if col > 1 then link(index - 1) end
+                if row > 1 then link(index - cols) end
+                if row > 1 and col > 1 and rng:NextNumber() < 0.6 then link(index - cols - 1) end
+            end
+        end
+    end
+    constellation(header, 5, 2, 185, 246, 68)
+    constellation(card, 7, 5, 0, 434, 332)
+    local function draw(t)
+        for _, n in ipairs(nodes) do
+            local angle = n.phase + t * 0.38
+            n.px, n.py = n.x + 10 * math.cos(angle), n.y + 7 * math.sin(angle * 1.3)
+            n.dot.Position = px(n.px, n.py)
+            n.dot.BackgroundTransparency = 1 - n.opacity * (0.8 + 0.2 * math.sin(angle * 2))
+        end
+        for _, edge in ipairs(edges) do
+            local a, b, line = edge.a, edge.b, edge.line
+            local dx, dy = b.px - a.px, b.py - a.py
+            local length = math.sqrt(dx * dx + dy * dy)
+            line.Position = px(a.px + dx / 2, a.py + dy / 2)
+            line.Size = px(length, 1)
+            line.Rotation = math.deg(math.atan2(dy, dx))
+            line.BackgroundTransparency = 1 - a.opacity * 0.55 * math.max(0, 1 - length / 112)
+        end
+    end
+    local function lengthOf(value)
+        local count = 0
+        for _ in utf8.graphemes(value) do count += 1 end
+        return count
+    end
+    local reasonLength, durationLength = lengthOf(reason), lengthOf(duration)
+    local reasonTime = math.clamp(reasonLength / 38, 0.35, 2.4)
+    local elapsed, pending, revealed = 0, 0, false
+    draw(0)
+    animate(top, 0.36, {GroupTransparency = 0, Position = px(0, 0)})
+    animate(bottom, 0.5, {GroupTransparency = 0, Position = px(0, 82)})
+    local render = game:GetService("RunService").PreRender:Connect(function(dt)
+        pending += dt
+        if pending < 1 / 30 then return end
+        elapsed += pending
+        pending = 0
+        draw(elapsed)
+        if revealed then return end
+        local progress = math.clamp((elapsed - 0.25) / reasonTime, 0, 1)
+        message.MaxVisibleGraphemes = math.floor(progress * reasonLength)
+        local typed = math.max(0, math.floor((elapsed - 0.35 - reasonTime) * 38))
+        expiry.MaxVisibleGraphemes = math.min(typed, durationLength)
+        revealed = typed >= durationLength
+    end)
+    local function cleanup()
+        render:Disconnect()
+        resize:Disconnect()
+    end
+    stack.Destroying:Once(cleanup)
+    okay.Activated:Once(function()
+        cleanup()
+        close()
+    end)
+end
+
 local function createSplash()
     local parent = playerGui
 
@@ -589,12 +702,12 @@ local function createSplash()
                 TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
             })
         end
-        caption(blocked and "Access restricted" or "Access key", 14)
+        caption(blocked and "Terminated" or "Access key", 14)
         local input = make("TextBox", drawer, {
             Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
             BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
             ClearTextOnFocus = false, TextEditable = not blocked, Active = not blocked,
-            Text = "", PlaceholderText = blocked and "Access restricted" or "Enter your key",
+            Text = "", PlaceholderText = blocked and "Terminated" or "Enter your key",
             TextColor3 = Color3.fromHex("FAF8FF"), PlaceholderColor3 = Color3.fromHex("AAA7BB"),
             Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
             ClipsDescendants = true, MultiLine = false
@@ -787,11 +900,12 @@ local function authorize()
         activePlan = restored
         return true
     end
-    stage("Access", state.ban and "Access restricted" or "Choose your plan")
+    stage("Access", state.ban and "Terminated" or "Choose your plan")
     while true do
         if state.status == "banned" or state.status == "terminated" then
-            local message = state.status == "banned" and "Access restricted" or "Session terminated"
+            local message = state.status == "banned" and "Terminated" or "Session terminated"
             splash:update("Access", message, started, total)
+            if state.ban then state.ban.Appeal = data.BanAppeal end
             splash:requestKey(state)
             return false
         end
@@ -3488,7 +3602,7 @@ local function blockLoader(ban)
     Window:_tween(main, "Position", UDim2.fromScale(0.5, 0.5), 0)
     main.Interactable = false
     main.Visible = true
-    local shade = panel(main, px(0, 0), UDim2.fromScale(1, 1), "070510", 13)
+    local shade = panel(main, px(0, 0), UDim2.fromScale(1, 1), "000000", 13)
     shade.BackgroundTransparency, shade.ZIndex = 0.28, 500
     local overlay = make("Frame", gui, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1000,
@@ -3531,7 +3645,7 @@ local function createReleaseCheck()
             loading, reload.Text = true, "Loading..."
             local ok, chunk = pcall(function()
                 local source = game:HttpGet(releaseRoot .. "Loaders/AREUM-MM2.lua?v=" .. version)
-                local build = tonumber(source:match("local%s+LOADER_VERSION%s*=%s*(%d+)"))
+                local build = tonumber(source:match("local%s+LOADER_VERSION%s*=%s*([%d%.]+)"))
                 if not build or build < version then return nil end
                 return loadstring(source, "@AREUM-MM2")
             end)
@@ -3555,7 +3669,9 @@ local function createReleaseCheck()
                 local data = loadLibrary({
                     name = "Areum Data", url = releaseRoot .. "AREUM-DATA.lua?t=" .. os.time(),
                 }, function() end)
-                return accessModule.new(data):Status(), tonumber(data.LoaderVersion)
+                local status = accessModule.new(data):Status()
+                if status.ban then status.ban.Appeal = data.BanAppeal end
+                return status, tonumber(data.LoaderVersion)
             end)
             pending = false
             if not current() then return end
@@ -3564,7 +3680,7 @@ local function createReleaseCheck()
                 return
             end
             if not parameters.fetch_version then return end
-            if ok and version and version > LOADER_VERSION and version % 1 == 0 then
+            if ok and version and version > LOADER_VERSION and version < math.huge then
                 offer(version)
             elseif first then
                 local message = if ok and version then "No newer loader available."
