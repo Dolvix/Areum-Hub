@@ -14,7 +14,7 @@ local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "416"
+        version = "417"
     }
 }
 
