@@ -791,7 +791,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off", hide_high = -20}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -40}
 local actions = {}
 local runtime = {
     Parameters = parameters,
@@ -4434,25 +4434,29 @@ local function markSpeedLimit(id, limit)
         BorderSizePixel = 0, ZIndex = fill.ZIndex,
     })
     make("UICorner", tint, {CornerRadius = UDim.new(1, 0)})
+    local white = Color3.new(1, 1, 1)
     local dot = make("Frame", hit, {
-        AnchorPoint = center, Position = UDim2.fromScale(ratio, 0.5), Size = UDim2.fromOffset(8, 8),
-        BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = hit.ZIndex + 2,
+        AnchorPoint = center, Position = UDim2.fromScale(ratio, 0.5), Size = UDim2.fromOffset(6, 14),
+        BackgroundColor3 = white, BorderSizePixel = 0, ZIndex = hit.ZIndex + 2,
     })
     make("UICorner", dot, {CornerRadius = UDim.new(1, 0)})
-    make("ImageLabel", hit, {
-        AnchorPoint = center, Position = UDim2.new(ratio, 0, 0.5, -16),
-        Size = UDim2.fromOffset(15, 15), BackgroundTransparency = 1,
-        Image = icon, ImageTransparency = 0.5, ZIndex = dot.ZIndex,
+    local markerIcon = make("ImageLabel", hit, {
+        AnchorPoint = center, Position = UDim2.new(ratio, 0, 0.5, -18),
+        Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1,
+        Image = icon, ImageColor3 = white, ImageTransparency = 0.25, ZIndex = dot.ZIndex,
     })
-    local watermark = make("ImageLabel", row, {
-        AnchorPoint = center, Position = UDim2.new(0.5, 0, 0, 86), Size = UDim2.fromOffset(32, 32),
+    local textSize = 13
+    local noteIcon = make("ImageLabel", row, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(15, 86),
+        Size = UDim2.fromOffset(textSize, textSize),
         BackgroundTransparency = 1, Image = icon, ImageColor3 = red, ImageTransparency = 1,
         ZIndex = row.ZIndex + 1,
     })
     local note = make("TextLabel", row, {
-        AnchorPoint = center, Position = watermark.Position, Size = UDim2.new(1, -12, 0, 24),
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(15 + textSize + 6, 86),
+        Size = UDim2.new(1, -49, 0, 24), TextXAlignment = Enum.TextXAlignment.Left,
         BackgroundTransparency = 1, Text = "High speeds may result kick!", TextColor3 = red,
-        TextTransparency = 1, TextSize = 13, Font = Enum.Font.GothamMedium, ZIndex = row.ZIndex + 2,
+        TextTransparency = 1, TextSize = textSize, Font = Enum.Font.GothamMedium, ZIndex = row.ZIndex + 2,
     })
     local shown = false
     entry.speedWarning = function(value)
@@ -4461,7 +4465,9 @@ local function markSpeedLimit(id, limit)
         shown = high
         Window:_tween(row, "Size", high and base + UDim2.fromOffset(0, 28) or base, 0.2)
         Window:_tween(tint, "BackgroundTransparency", high and 0 or 1, 0.2)
-        Window:_tween(watermark, "ImageTransparency", high and 0.8 or 1, 0.2)
+        Window:_tween(dot, "BackgroundColor3", high and red or white, 0.2)
+        Window:_tween(markerIcon, "ImageColor3", high and red or white, 0.2)
+        Window:_tween(noteIcon, "ImageTransparency", high and 0 or 1, 0.2)
         Window:_tween(note, "TextTransparency", high and 0 or 1, 0.2)
     end
     entry.speedWarning(entry.control:Get())
