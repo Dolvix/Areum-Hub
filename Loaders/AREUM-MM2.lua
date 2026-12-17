@@ -8,13 +8,13 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 206.1
+local LOADER_VERSION = 206.3
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "417"
+        version = "416"
     }
 }
 
@@ -863,20 +863,22 @@ local function createSplash()
             typeIn(explanation, 0.36, 1.4)
         else
             local enter, free = buttons.enter, buttons.free
-            local remember, pending = false, false
+            local remember, pending = canStore, false
             if canStore then
+                local labelWidth = game:GetService("TextService"):GetTextSize(
+                    "Remember Me", 14, Enum.Font.GothamMedium, Vector2.new(390, 34)).X
                 local toggle = make("TextButton", drawer, {
-                    Name = "RememberMe", Position = px(20, 140), Size = dim(1, -40, 0, 34),
+                    Name = "RememberMe", Position = px(20, 140), Size = px(labelWidth + 32, 34),
                     Text = "Remember Me", Font = Enum.Font.GothamMedium, TextSize = 14,
                     TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromHex("F4F4F4"),
                     BackgroundTransparency = 1, ZIndex = 4,
                 })
-                local box = panel(toggle, dim(1, -22, 0, 7), px(20, 20), "141414", 6)
+                local box = panel(toggle, px(labelWidth + 10, 7), px(20, 20), "F5F5F5", 6)
                 make("UIStroke", box, {Color = Color3.fromHex("777777"), Thickness = 1})
                 local check = make("TextLabel", box, {
                     Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
                     Text = "✓", Font = Enum.Font.GothamBold, TextSize = 16,
-                    TextColor3 = Color3.fromHex("090909"), TextTransparency = 1,
+                    TextColor3 = Color3.fromHex("090909"), TextTransparency = 0,
                 })
                 toggle.Activated:Connect(function()
                     if pending or resolved or confirming then return end
@@ -2562,56 +2564,12 @@ local function createAfkView()
     return view
 end
 
-local updateXP, clearXP
-local function createXPTracker()
-    local path = {"MainGUI", "Game", "Inventory", "Main", "Weapons", "EvoMenu",
-        "Container", "XPFrame", "XPLabel"}
-    local label, connection, previous
-
-    local function readXP()
-        if stopped or not label or not label:IsDescendantOf(playerGui) then return end
-        local plain = label.Text:gsub("<[^>]*>", "")
-        local digits = plain:match("^%s*([%d,]+)%s*/")
-        local current = digits and tonumber((digits:gsub(",", "")))
-        if not current then return end
-        local before = previous
-        previous = current
-        if before and current > before then
-            -- Apply any expired reset before crediting this new gain.
-            syncSessionStats(parameters.autofarm_process)
-            runtime.Stats.XPGained += current - before
-            syncSessionStats(parameters.autofarm_process)
-        end
-    end
-
-    local function clear()
-        if connection then connection:Disconnect() end
-        connection, label = nil, nil
-    end
-
-    local function update()
-        if label and label:IsDescendantOf(playerGui) then return end
-        clear()
-        local node = playerGui
-        for _, name in ipairs(path) do
-            node = node:FindFirstChild(name)
-            if not node then return end
-        end
-        if not node:IsA("TextLabel") then return end
-        label = node
-        connection = label:GetPropertyChangedSignal("Text"):Connect(readXP)
-        readXP()
-    end
-    return update, clear
-end
-
 local function stopSession()
     if stopped then return end
     if runtime.Running then syncSessionStats(parameters.autofarm_process, true) end
     stopped = true
     runtime.Running = false
     if returnFromPickup then returnFromPickup() end
-    if clearXP then clearXP() end
     if clearCoins then clearCoins() end
     updateCoins, clearCoins, stopCoins, syncAntiKick, pauseCoinTravel = nil, nil, nil, nil, nil
     runtime.finished_collecting, runtime.all_session_coins_collected = nil, nil
@@ -3697,8 +3655,9 @@ local function trackRoundRewards()
             return not stopped and _G.AreumMM2 == runtime and sequence == round
                 and statsGeneration == generation
         end
-        -- Request results off the main loop, retrying only while the result is missing.
+        -- XP and survival may arrive separately. Credit each once per tracked round.
         task.spawn(function()
+            local gotXP, gotResult = false, false
             for _, delay in ipairs({1, 2, 4}) do
                 task.wait(delay)
                 if not current() then return end
@@ -3708,16 +3667,27 @@ local function trackRoundRewards()
                 if not remote or not remote:IsA("RemoteFunction") then continue end
                 local ok, data = pcall(function() return remote:InvokeServer() end)
                 if not current() then return end
-                local records = ok and type(data) == "table" and data.PlayerData
+                if not ok or type(data) ~= "table" then continue end
+                local records = data.PlayerData
                 local result = type(records) == "table" and records[player.Name]
-                if type(result) ~= "table" or type(result.Dead) ~= "boolean" then continue end
-                if result.Dead == false then
-                    syncSessionStats(parameters.autofarm_process)
-                    if not current() then return end
-                    runtime.Stats.RoundsWon += 1
-                    syncSessionStats(parameters.autofarm_process, true)
+                local xp = type(data.Rewards) == "table" and tonumber(data.Rewards.TotalEarnedXP)
+                syncSessionStats(parameters.autofarm_process)
+                if not current() then return end
+                local changed = false
+                if not gotXP and xp and xp >= 0 and xp < math.huge then
+                    gotXP = true
+                    runtime.Stats.XPGained += math.round(xp)
+                    changed = true
                 end
-                return
+                if not gotResult and type(result) == "table" and type(result.Dead) == "boolean" then
+                    gotResult = true
+                    if not result.Dead then
+                        runtime.Stats.RoundsWon += 1
+                        changed = true
+                    end
+                end
+                if changed then syncSessionStats(parameters.autofarm_process, true) end
+                if gotXP and gotResult then return end
             end
         end)
     end)
@@ -3855,8 +3825,6 @@ local function startMainLoop()
     local checkRejoin = createRejoinCheck()
     local checkRelease = createReleaseCheck()
     syncSessionStats(parameters.autofarm_process)
-    updateXP, clearXP = createXPTracker()
-    updateXP()
     local observeRound = trackRoundRewards()
     Window:_connect(Players.LocalPlayer.OnTeleport, function()
         syncSessionStats(parameters.autofarm_process, true)
@@ -3873,7 +3841,6 @@ local function startMainLoop()
             runtime.Tick += 1
             checkRelease(parameters.fetch_version)
             observeRound()
-            updateXP()
             syncSessionStats(parameters.autofarm_process)
             checkRejoin(parameters)
             mainLoop(parameters, actions, elapsed)
