@@ -791,7 +791,7 @@ local Players = game:GetService("Players")
 local TICK_SECONDS = 0.1
 local settings = {}
 local entries = {}
-local parameters = {auto_save = false, auto_load = "Off", hide_high = -40}
+local parameters = {auto_save = false, auto_load = "Off", hide_high = -20}
 local actions = {}
 local runtime = {
     Parameters = parameters,
@@ -2845,16 +2845,18 @@ local function createCoinTracker()
         if container then
             local map = container.Parent
             if map and map.Parent == workspace and map:GetAttribute("MapID") ~= nil
-                and container.Name == "CoinContainer" then return container end
+                and container.Name == "CoinContainer" then return container, map end
         end
         -- The container may replicate several ticks after the map.
+        local pendingMap
         for _, map in ipairs(workspace:GetChildren()) do
             if map:IsA("Model") and map:GetAttribute("MapID") ~= nil then
                 local folder = map:FindFirstChild("CoinContainer")
-                if folder then return folder end
+                if folder then return folder, map end
+                pendingMap = map
             end
         end
-        return nil
+        return nil, pendingMap
     end
 
     -- Watch the container independently of character life and coin availability.
@@ -3094,9 +3096,13 @@ local function createCoinTracker()
     end
 
     -- Keep one lowered position between coins, including during the pickup cooldown.
-    local function updateHidden(now, rate)
+    local function updateHidden(now, rate, map, bagReady)
         if not hidden then
-            if not nearest(now) then return end
+            -- Alive can change before the server moves the character out of the lobby.
+            local box, size = map:GetBoundingBox()
+            local p = box:PointToObjectSpace(root.Position)
+            if size.Magnitude == 0 or math.abs(p.X) > size.X / 2 + 5
+                or math.abs(p.Z) > size.Z / 2 + 5 or math.abs(p.Y) > size.Y / 2 + 12 then return end
             hidden = {phase = "start"}
             beginTravel(player.Character)
         end
@@ -3147,11 +3153,12 @@ local function createCoinTracker()
             cancelMove(true)
         end
         if route.phase ~= "start" and route.phase ~= "ready" then return end
-        route.offset = Vector3.new(0, parameters.hide_high, 0)
+        route.offset = Vector3.new(0, -math.abs(parameters.hide_high), 0)
         if route.phase == "start" then
             move("lower", root.Position + route.offset, "ready")
             return
         end
+        if not container or not bagReady then return end
         local coin, distance = nearest(now)
         if not coin or (lastPickup and now - lastPickup < distance / 25) then return end
         target, destination = coin, coin.Position
@@ -3189,15 +3196,18 @@ local function createCoinTracker()
             observeBag()
             if pausedAtLimit then return end
         end
-        local folder = getContainer()
-        if not folder then
+        local folder, map = getContainer()
+        local hiddenMode = mode == "Hidden Tween to Coins"
+        -- Use the map as the round identity so late coins do not trigger a second descent.
+        local round = if hiddenMode then map else folder
+        if not round then
             if running then stop() end
             observeBag()
             return
         end
-        if folder ~= roundContainer then
+        if round ~= roundContainer then
             resetRound()
-            roundContainer = folder
+            roundContainer = round
         elseif current ~= root then
             resetRoute()
         end
@@ -3205,12 +3215,12 @@ local function createCoinTracker()
         running = true
         local count = observeBag()
         if not running or not root then return end
-        if not count then stop() return end
+        if not count and not hiddenMode then stop() return end
 
         local now = os.clock()
-        local rate = baseSpeed * math.clamp(tonumber(values.tween_speed) or 1, 0.5, 3)
-        if mode == "Hidden Tween to Coins" then
-            updateHidden(now, rate)
+        local rate = baseSpeed * math.clamp(tonumber(values.tween_speed) or 1, 0.5, 5)
+        if hiddenMode then
+            updateHidden(now, rate, map, count ~= nil)
             return
         end
         if target then
@@ -3234,7 +3244,7 @@ local function createCoinTracker()
         local coin, distance = nearest(now)
         if not coin then return end
         if teleporting then
-            local multiplier = math.clamp(tonumber(values.teleport_speed_rate) or 1, 0.5, 2)
+            local multiplier = math.clamp(tonumber(values.teleport_speed_rate) or 1, 0.5, 4)
             local waitTime = (distance / 10) * multiplier
             if lastPickup and now - lastPickup < waitTime then return end
             teleportToCoin(coin)
@@ -3636,6 +3646,7 @@ local function syncEntry(entry)
     local modeChanged = entry.id == "autofarm_mode" and parameters.autofarm_mode ~= value
     if entry.id == "autofarm_mode" then parameters.autofarm_strategy = value end
     parameters[entry.id] = value
+    if entry.speedWarning then entry.speedWarning(value) end
     if entry.id == "anti_kick" or entry.id == "autofarm_process" then
         if parameters.autofarm_process and parameters.anti_kick then
             runtime.Set("anti_kick", false)
@@ -4405,6 +4416,57 @@ local function buildHome(Home, AreumUI)
 end
 
 -- Autofarm controls --------------------------------------------------------
+local function markSpeedLimit(id, limit)
+    local entry = entries[id]
+    if not entry.control then return end
+    local row = entry.control.Row
+    local hit = row:FindFirstChild("SliderTrack")
+    local track = hit and hit:FindFirstChildOfClass("Frame")
+    local fill = track and track:FindFirstChildOfClass("Frame")
+    if not fill then return end
+    local red = Color3.fromRGB(255, 139, 145)
+    local icon = "rbxassetid://18576886056"
+    local ratio = (limit - entry.options.Min) / (entry.options.Max - entry.options.Min)
+    local center = Vector2.new(0.5, 0.5)
+    local base = row.Size
+    local tint = make("Frame", fill, {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = red, BackgroundTransparency = 1,
+        BorderSizePixel = 0, ZIndex = fill.ZIndex,
+    })
+    make("UICorner", tint, {CornerRadius = UDim.new(1, 0)})
+    local dot = make("Frame", hit, {
+        AnchorPoint = center, Position = UDim2.fromScale(ratio, 0.5), Size = UDim2.fromOffset(8, 8),
+        BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = hit.ZIndex + 2,
+    })
+    make("UICorner", dot, {CornerRadius = UDim.new(1, 0)})
+    make("ImageLabel", hit, {
+        AnchorPoint = center, Position = UDim2.new(ratio, 0, 0.5, -16),
+        Size = UDim2.fromOffset(15, 15), BackgroundTransparency = 1,
+        Image = icon, ImageTransparency = 0.5, ZIndex = dot.ZIndex,
+    })
+    local watermark = make("ImageLabel", row, {
+        AnchorPoint = center, Position = UDim2.new(0.5, 0, 0, 86), Size = UDim2.fromOffset(32, 32),
+        BackgroundTransparency = 1, Image = icon, ImageColor3 = red, ImageTransparency = 1,
+        ZIndex = row.ZIndex + 1,
+    })
+    local note = make("TextLabel", row, {
+        AnchorPoint = center, Position = watermark.Position, Size = UDim2.new(1, -12, 0, 24),
+        BackgroundTransparency = 1, Text = "High speeds may result kick!", TextColor3 = red,
+        TextTransparency = 1, TextSize = 13, Font = Enum.Font.GothamMedium, ZIndex = row.ZIndex + 2,
+    })
+    local shown = false
+    entry.speedWarning = function(value)
+        local high = value > limit
+        if high == shown then return end
+        shown = high
+        Window:_tween(row, "Size", high and base + UDim2.fromOffset(0, 28) or base, 0.2)
+        Window:_tween(tint, "BackgroundTransparency", high and 0 or 1, 0.2)
+        Window:_tween(watermark, "ImageTransparency", high and 0.8 or 1, 0.2)
+        Window:_tween(note, "TextTransparency", high and 0 or 1, 0.2)
+    end
+    entry.speedWarning(entry.control:Get())
+end
+
 local function buildAutofarm(Autofarm)
 
     Autofarm:CreateInfoBox({
@@ -4461,13 +4523,13 @@ local function buildAutofarm(Autofarm)
 
     Autofarm:CreateInfoBox({
         Name = "Autofarm Warning",
-        Text = "Speed values are saved in your configuration. Changing them does not move your character."
+        Text = "Higher Teleport Speed Rate values increase the wait between teleports."
     })
 
     setting(Autofarm, "teleport_speed_rate", "Slider", {
         Name = "Teleport Speed Rate",
         Min = 0.5,
-        Max = 2,
+        Max = 4,
         Default = 1,
         Step = 0.1,
         Suffix = "x",
@@ -4476,12 +4538,14 @@ local function buildAutofarm(Autofarm)
     setting(Autofarm, "tween_speed", "Slider", {
         Name = "Tween Speed ⭐",
         Min = 0.5,
-        Max = 3,
+        Max = 5,
         Default = 1,
         Step = 0.1,
         Suffix = "x",
     })
 
+    markSpeedLimit("teleport_speed_rate", 2)
+    markSpeedLimit("tween_speed", 4)
     Autofarm:CreateSection("Autofarm | XP")
 
     setting(Autofarm, "reset_on_finish", "Toggle", {
