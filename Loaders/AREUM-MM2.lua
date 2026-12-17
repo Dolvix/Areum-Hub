@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 206.3
+local LOADER_VERSION = 207.8
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -1147,6 +1147,110 @@ local function setFullbright(enabled)
         end
         originalLight = nil
     end
+end
+
+-- Local rendering overrides are independent of the skybox and clock controls.
+local shaderState
+local function setShaders(enabled)
+    if not enabled then
+        local state = shaderState
+        if not state then return end
+        shaderState = nil
+        state.added:Disconnect()
+        state.removed:Disconnect()
+        for part in pairs(state.parts) do state.restorePart(part) end
+        for _, change in ipairs(state.changes) do
+            if change.object[change.key] == change.applied then
+                change.object[change.key] = change.before
+            end
+        end
+        for _, effect in ipairs(state.created) do effect:Destroy() end
+        return
+    end
+    if stopped or shaderState or not hasPremium(activePlan) then return end
+    if parameters.fullbright then runtime.Set("fullbright", false) end
+    local state = {parts = {}, changes = {}, created = {}}
+    shaderState = state
+    local function override(object, key, value)
+        local before = object[key]
+        if before == value then return end
+        object[key] = value
+        table.insert(state.changes, {object = object, key = key, before = before, applied = object[key]})
+    end
+    local function effect(class, properties)
+        local object = Lighting:FindFirstChildOfClass(class)
+        if not object then
+            object = Instance.new(class)
+            object.Name = "Areum" .. class
+            table.insert(state.created, object)
+            for key, value in pairs(properties) do object[key] = value end
+            object.Parent = Lighting
+        else
+            for key, value in pairs(properties) do override(object, key, value) end
+        end
+    end
+
+    local reflectance = {
+        [Enum.Material.Glass] = 1,
+        [Enum.Material.Metal] = 0.24,
+        [Enum.Material.DiamondPlate] = 0.32,
+        [Enum.Material.CorrodedMetal] = 0.12,
+    }
+    local function applyPart(part)
+        if shaderState ~= state or state.parts[part] or not part:IsA("BasePart")
+            or part:IsA("Terrain") or part.Transparency >= 1 or not part:IsDescendantOf(workspace) then return end
+        local owner = part.Parent
+        while owner and owner ~= workspace do
+            if owner:IsA("Tool") or owner:IsA("Accessory") or owner:IsA("Camera")
+                or (owner:IsA("Model") and owner:FindFirstChildOfClass("Humanoid")) then return end
+            owner = owner.Parent
+        end
+        local before = part.Reflectance
+        local target = reflectance[part.Material] or 0.035
+        if before >= target then return end
+        part.Reflectance = target
+        state.parts[part] = {before, part.Reflectance}
+    end
+    function state.restorePart(part)
+        local pair = state.parts[part]
+        if not pair then return end
+        state.parts[part] = nil
+        if part.Reflectance == pair[2] then part.Reflectance = pair[1] end
+    end
+    state.added = workspace.DescendantAdded:Connect(applyPart)
+    state.removed = workspace.DescendantRemoving:Connect(state.restorePart)
+    -- Some clients expose the lighting style as read-only.
+    local realistic = pcall(function()
+        override(Lighting, "LightingStyle", Enum.LightingStyle.Realistic)
+    end)
+    for key, value in pairs({
+        EnvironmentDiffuseScale = 0.32, EnvironmentSpecularScale = 0.32,
+        GlobalShadows = true, ShadowSoftness = 0.28, Brightness = 2.6,
+        ExposureCompensation = 0.1, Ambient = Color3.fromRGB(57, 59, 66),
+        OutdoorAmbient = Color3.fromRGB(115, 119, 128),
+    }) do override(Lighting, key, value) end
+    effect("Atmosphere", {
+        Color = Color3.new(0, 0, 0), Decay = Color3.fromRGB(112, 122, 140),
+        Density = 0.18, Offset = 0.1, Haze = 0.65, Glare = 0.22,
+    })
+    effect("SunRaysEffect", {Enabled = true, Intensity = 0.075, Spread = 0.78})
+    effect("BloomEffect", {Enabled = true, Intensity = 0.16, Size = 24, Threshold = 1.2})
+    effect("ColorCorrectionEffect", {
+        Enabled = true, Brightness = 0, Contrast = 0.08, Saturation = 0.04,
+        TintColor = Color3.fromRGB(255, 249, 242),
+    })
+    if not realistic then
+        Window:Notify({Title = "Lighting compatibility", Icon = "Info",
+            Description = "Realistic lighting is unavailable. Other shader effects are active."})
+    end
+    task.defer(function()
+        if shaderState ~= state then return end
+        for i, object in ipairs(workspace:GetDescendants()) do
+            if shaderState ~= state then return end
+            applyPart(object)
+            if i % 350 == 0 then task.wait() end
+        end
+    end)
 end
 
 -- Strawberry uses separate assets for each face. Resolve them before changing Lighting.
@@ -2593,6 +2697,7 @@ local function stopSession()
     end
     runtime.LocalRole = nil
     roleBox = nil
+    setShaders(false)
     setFullbright(false)
     restoreSky()
     restoreClock()
@@ -3856,6 +3961,7 @@ end
 -- Stable IDs keep a renamed control locked even if its star is removed.
 -- New starred controls also default to Premium.
 local premiumIds = {
+    shaders = true,
     rejoin_on_player_count = true,
     player_count = true,
     tween_speed = true,
@@ -5254,7 +5360,10 @@ local function buildVisuals(Visuals)
 
     visual(Visuals, "fullbright", "Toggle", {
         Name = "Fullbright",
-        Callback = setFullbright,
+        Callback = function(enabled)
+            if enabled and parameters.shaders then runtime.Set("shaders", false) end
+            setFullbright(enabled)
+        end,
         Default = false,
     })
 
@@ -5319,6 +5428,16 @@ local function buildVisuals(Visuals)
     addButton(Visuals, "Apply Skybox", function()
         previewSky(entries.skybox_preset.control:Get())
     end)
+
+    visual(Visuals, "shaders", "Toggle", {
+        Name = "Shaders ⭐",
+        Default = false,
+        Callback = setShaders,
+    })
+    Visuals:CreateInfoBox({
+        Name = "Performance warning",
+        Text = "Shaders can cause lag and lower frame rates on some devices. Turn them off if movement stutters. Enabling Shaders disables Fullbright.",
+    })
 
     local clock = visual(Visuals, "clock_time", "Slider", {
         Name = "Time of day ⭐",
