@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 203.1
+local LOADER_VERSION = 205.3
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -1836,7 +1836,7 @@ local function createLocalEffects()
 end
 
 local updateEffects, clearEffects, findDrop, returnFromPickup
-local updateCoins, clearCoins, stopCoins, syncAntiKick
+local updateCoins, clearCoins, stopCoins, syncAntiKick, pauseCoinTravel
 
 local killEveryone
 -- Called once after the configured bag limit is reached and movement has stopped.
@@ -2550,7 +2550,7 @@ local function stopSession()
     if returnFromPickup then returnFromPickup() end
     if clearXP then clearXP() end
     if clearCoins then clearCoins() end
-    updateCoins, clearCoins, stopCoins, syncAntiKick = nil, nil, nil, nil
+    updateCoins, clearCoins, stopCoins, syncAntiKick, pauseCoinTravel = nil, nil, nil, nil, nil
     runtime.finished_collecting, runtime.all_session_coins_collected = nil, nil
     if premiumView then premiumView.destroy() end
     if clearNavigation then
@@ -3032,7 +3032,7 @@ local function createCoinTracker()
             -- Do not carry falling or sideways momentum into the next landing.
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
-            if hidden and hidden.hold then root.CFrame = hidden.hold end
+            if hidden and hidden.hold and not returnFromPickup then root.CFrame = hidden.hold end
         end
         simulation = game:GetService("RunService").PreSimulation:Connect(step)
         step()
@@ -3155,6 +3155,7 @@ local function createCoinTracker()
     local function finish(count)
         if pausedAtLimit or not running or not alive() then return end
         pausedAtLimit = true
+        if returnFromPickup then returnFromPickup() end
         stop()
         local callback = runtime.finished_collecting
         local total = runtime.all_session_coins_collected
@@ -3338,6 +3339,7 @@ local function createCoinTracker()
                 elseif nextPhase == "pause" then
                     arrived = os.clock()
                     task.delay(0.2, function()
+                        while returnFromPickup and hidden == route do task.wait() end
                         if hidden ~= route or route.phase ~= "pause" then return end
                         move("return", destination + route.offset, "ready")
                     end)
@@ -3462,6 +3464,20 @@ local function createCoinTracker()
         travel(coin, distance, rate)
     end
 
+    -- Preserve the current phase and round. A hidden position may lie outside
+    -- the spawn bounds and must not go through the initial descent again.
+    local function pauseForPickup()
+        local moving = tween
+        if not moving or moving.PlaybackState ~= Enum.PlaybackState.Playing then return end
+        moving:Pause()
+        return function()
+            if not stopped and running and alive() and tween == moving
+                and moving.PlaybackState == Enum.PlaybackState.Paused then
+                moving:Play()
+            end
+        end
+    end
+
     local function cleanup()
         setAntiKick(nil)
         stop()
@@ -3470,7 +3486,7 @@ local function createCoinTracker()
         if labelChanged then labelChanged:Disconnect() end
         labelChanged, label = nil, nil
     end
-    return update, cleanup, stop, setAntiKick
+    return update, cleanup, stop, setAntiKick, pauseForPickup
 end
 
 
@@ -3552,22 +3568,32 @@ local function collectDrop(values, manual)
     end
     attempts += 1
     retryPickup = os.clock() + 1
-    stopCoins()
     releaseNoclip()
     local origin = character:GetPivot()
     local velocity, spin = root.AssemblyLinearVelocity, root.AssemblyAngularVelocity
+    local resume = pauseCoinTravel()
     local function restore()
         if returnFromPickup ~= restore then return end
         returnFromPickup = nil
         if player.Character ~= character or root.Parent ~= character or humanoid.Health <= 0
             or player:GetAttribute("Alive") ~= true then return end
-        character:PivotTo(origin)
-        root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = velocity, spin
+        local restored, err = pcall(function()
+            character:PivotTo(origin)
+            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = velocity, spin
+        end)
+        if resume then resume() end
+        if not restored then warn("[Areum] Pickup return failed:", err) end
     end
     returnFromPickup = restore
     task.delay(0.06, restore)
-    character:PivotTo(origin + (anchor.Position - root.Position))
-    root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+    local ok, err = pcall(function()
+        character:PivotTo(origin + (anchor.Position - root.Position))
+        root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+    end)
+    if not ok then
+        restore()
+        warn("[Areum] Pickup interrupted:", err)
+    end
     return true
 end
 
@@ -3754,7 +3780,7 @@ local function startMainLoop()
     if stopped or loopThread then return end
     updateEffects, clearEffects, findDrop = createLocalEffects()
     updateNavigation, clearNavigation, goToLobby = createNavigation()
-    updateCoins, clearCoins, stopCoins, syncAntiKick = createCoinTracker()
+    updateCoins, clearCoins, stopCoins, syncAntiKick, pauseCoinTravel = createCoinTracker()
     local checkRejoin = createRejoinCheck()
     local checkRelease = createReleaseCheck()
     syncSessionStats(parameters.autofarm_process)
