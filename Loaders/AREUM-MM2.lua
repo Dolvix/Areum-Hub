@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 202.4
+local LOADER_VERSION = 203.1
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -321,14 +321,22 @@ local function createAccessButtons(drawer, blocked)
     local buttons = {}
 
     buttons.unload = createAction(drawer, "Unload", dim(0, 20, 1, -62),
-        blocked and full or half, "B32940", "FFFFFF")
+        blocked and full or half, "202020", "E2E2E2")
 
     -- A restricted session never creates either entry point.
     if not blocked then
         buttons.enter = createAction(drawer, "Enter", dim(0.5, 5, 1, -62),
-            half, "BDA5FF", "171322")
-        buttons.free = createAction(drawer, "Use free version", dim(0, 20, 1, -114),
-            full, "302B42", "E5DBFF")
+            half, "F5F5F5", "080808")
+        buttons.free = createAction(drawer, "Continue with Free", dim(0, 20, 1, -114),
+            full, "141414", "F2F2F2")
+    end
+    for _, button in pairs(buttons) do
+        button.ZIndex = 4
+        button.Font = Enum.Font.GothamBold
+        if button ~= buttons.enter then
+            make("UIStroke", button, {ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                Color = Color3.fromHex("383838"), Thickness = 1})
+        end
     end
     return buttons
 end
@@ -447,6 +455,74 @@ local function createHubLogo(parent, position, size)
     return logo
 end
 
+-- Leave room on all four sides for the stroke, including inside CanvasGroups.
+local function cosmoSurface(parent)
+    local surface = panel(parent, px(3, 3), dim(1, -6, 1, -6), "060606", 16)
+    make("UIStroke", surface, {Color = Color3.fromHex("454545"), Thickness = 1})
+    return surface
+end
+
+local function createConstellation()
+    local center, white = Vector2.new(0.5, 0.5), Color3.fromHex("FFFFFF")
+    -- Fixed constellation topology keeps the per-frame work bounded.
+    local nodes, edges = {}, {}
+    local rng = Random.new(1428)
+    local function constellation(surface, cols, rows, left, width, height)
+        local field = make("Frame", surface, {
+            Name = "CosmoNetwork", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+            ClipsDescendants = true, ZIndex = 1,
+        })
+        for row = 1, rows do
+            for col = 1, cols do
+                local index = #nodes + 1
+                local size = rng:NextInteger(2, 4)
+                local dot = panel(field, px(0, 0), px(size, size), "FFFFFF", 4)
+                dot.AnchorPoint, dot.ZIndex = center, 2
+                local node = {
+                    dot = dot, phase = rng:NextNumber(0, math.pi * 2),
+                    x = left + (col - 0.5 + rng:NextNumber(-0.25, 0.25)) * width / cols,
+                    y = (row - 0.5 + rng:NextNumber(-0.24, 0.24)) * height / rows,
+                    opacity = 0.08 + 0.55 * (col / cols) ^ 2,
+                }
+                nodes[index] = node
+                local function link(other)
+                    local line = make("Frame", field, {
+                        AnchorPoint = center, BorderSizePixel = 0, BackgroundColor3 = white,
+                    })
+                    table.insert(edges, {a = node, b = nodes[other], line = line})
+                end
+                if col > 1 then link(index - 1) end
+                if row > 1 then link(index - cols) end
+                if row > 1 and col > 1 and rng:NextNumber() < 0.6 then link(index - cols - 1) end
+            end
+        end
+    end
+    local function draw(t)
+        for _, n in ipairs(nodes) do
+            local angle = n.phase + t * 0.38
+            n.px, n.py = n.x + 10 * math.cos(angle), n.y + 7 * math.sin(angle * 1.3)
+            n.dot.Position = px(n.px, n.py)
+            n.dot.BackgroundTransparency = 1 - n.opacity * (0.8 + 0.2 * math.sin(angle * 2))
+        end
+        for _, edge in ipairs(edges) do
+            local a, b, line = edge.a, edge.b, edge.line
+            local dx, dy = b.px - a.px, b.py - a.py
+            local length = math.sqrt(dx * dx + dy * dy)
+            line.Position = px(a.px + dx / 2, a.py + dy / 2)
+            line.Size = px(length, 1)
+            line.Rotation = math.deg(math.atan2(dy, dx))
+            line.BackgroundTransparency = 1 - a.opacity * 0.55 * math.max(0, 1 - length / 112)
+        end
+    end
+    return constellation, draw
+end
+
+local function lengthOf(value)
+    local count = 0
+    for _ in utf8.graphemes(value) do count += 1 end
+    return count
+end
+
 -- Shared by the startup ban check and the in-session lock screen.
 local function banPopup(parent, ban, close)
     local center = Vector2.new(0.5, 0.5)
@@ -467,8 +543,8 @@ local function banPopup(parent, ban, close)
             Name = name, Position = px(0, y + 16), Size = px(436, height),
             BackgroundTransparency = 1, GroupTransparency = 1,
         })
-        local surface = panel(group, px(1, 1), dim(1, -2, 1, -2), "050505", 16)
-        make("UIStroke", surface, {Color = Color3.fromHex("393939"), Thickness = 1})
+        local surface = cosmoSurface(group)
+
         return group, surface
     end
     local top, header = plate("Brand", 0, 70)
@@ -504,63 +580,9 @@ local function banPopup(parent, ban, close)
     okay.TextXAlignment = Enum.TextXAlignment.Left
     make("UIPadding", okay, {PaddingLeft = UDim.new(0, 16)})
 
-    -- Fixed constellation topology keeps the per-frame work bounded.
-    local nodes, edges = {}, {}
-    local rng = Random.new(1428)
-    local function constellation(surface, cols, rows, left, width, height)
-        local field = make("Frame", surface, {
-            Name = "CosmoNetwork", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-            ClipsDescendants = true, ZIndex = 1,
-        })
-        for row = 1, rows do
-            for col = 1, cols do
-                local index = #nodes + 1
-                local size = rng:NextInteger(2, 4)
-                local dot = panel(field, px(0, 0), px(size, size), "FFFFFF", 4)
-                dot.AnchorPoint, dot.ZIndex = center, 2
-                local node = {
-                    dot = dot, phase = rng:NextNumber(0, math.pi * 2),
-                    x = left + (col - 0.5 + rng:NextNumber(-0.25, 0.25)) * width / cols,
-                    y = (row - 0.5 + rng:NextNumber(-0.24, 0.24)) * height / rows,
-                    opacity = 0.08 + 0.55 * (col / cols) ^ 2,
-                }
-                nodes[index] = node
-                local function link(other)
-                    local line = make("Frame", field, {
-                        AnchorPoint = center, BorderSizePixel = 0, BackgroundColor3 = white,
-                    })
-                    table.insert(edges, {a = node, b = nodes[other], line = line})
-                end
-                if col > 1 then link(index - 1) end
-                if row > 1 then link(index - cols) end
-                if row > 1 and col > 1 and rng:NextNumber() < 0.6 then link(index - cols - 1) end
-            end
-        end
-    end
+    local constellation, draw = createConstellation()
     constellation(header, 5, 2, 185, 246, 68)
     constellation(card, 7, 5, 0, 434, 332)
-    local function draw(t)
-        for _, n in ipairs(nodes) do
-            local angle = n.phase + t * 0.38
-            n.px, n.py = n.x + 10 * math.cos(angle), n.y + 7 * math.sin(angle * 1.3)
-            n.dot.Position = px(n.px, n.py)
-            n.dot.BackgroundTransparency = 1 - n.opacity * (0.8 + 0.2 * math.sin(angle * 2))
-        end
-        for _, edge in ipairs(edges) do
-            local a, b, line = edge.a, edge.b, edge.line
-            local dx, dy = b.px - a.px, b.py - a.py
-            local length = math.sqrt(dx * dx + dy * dy)
-            line.Position = px(a.px + dx / 2, a.py + dy / 2)
-            line.Size = px(length, 1)
-            line.Rotation = math.deg(math.atan2(dy, dx))
-            line.BackgroundTransparency = 1 - a.opacity * 0.55 * math.max(0, 1 - length / 112)
-        end
-    end
-    local function lengthOf(value)
-        local count = 0
-        for _ in utf8.graphemes(value) do count += 1 end
-        return count
-    end
     local reasonLength, durationLength = lengthOf(reason), lengthOf(duration)
     local reasonTime = math.clamp(reasonLength / 38, 0.35, 2.4)
     local elapsed, pending, revealed = 0, 0, false
@@ -600,7 +622,7 @@ local function createSplash()
     })
     local shade = make("Frame", gui, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromScale(2, 2), BackgroundColor3 = Color3.fromHex("040309"),
+        Size = UDim2.fromScale(2, 2), BackgroundColor3 = Color3.fromHex("000000"),
         BackgroundTransparency = 1, BorderSizePixel = 0, Active = true
     })
     -- Only the dimmer is oversized. The cards use the actual screen bounds.
@@ -609,14 +631,49 @@ local function createSplash()
     })
     local stack = make("Frame", viewport, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-        Size = dim(1, -32, 0, 154), BackgroundTransparency = 1
+        Size = px(436, 154), BackgroundTransparency = 1
     })
-    make("UISizeConstraint", stack, {MaxSize = Vector2.new(386, 154)})
+    local groupScale = make("UIScale", stack, {})
+    local extra = 0
+    local function fit()
+        local area = viewport.AbsoluteSize
+        groupScale.Scale = math.max(0.1, math.min(1, area.X / 464, area.Y / (182 + extra)))
+        animate(stack, 0.3, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
+    end
+    viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    fit()
     local card = make("CanvasGroup", stack, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = dim(0.5, 0, 0.5, 10),
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1
     })
-    panel(card, px(0, 0), UDim2.fromScale(1, 1), "14131B", 16)
+    local surface = cosmoSurface(card)
+    local constellation, drawHeader = createConstellation()
+    constellation(surface, 7, 3, 0, 429, 147)
+    local drawDrawer
+    local writing = {}
+    local function typeIn(label, delay, duration)
+        label.MaxVisibleGraphemes = 0
+        writing[label] = {time = -delay, duration = duration, count = lengthOf(label.Text)}
+    end
+    local elapsed, pendingFrame = 0, 0
+    local render = game:GetService("RunService").PreRender:Connect(function(dt)
+        pendingFrame += dt
+        if pendingFrame < 1 / 30 or not stack.Visible then return end
+        elapsed += pendingFrame
+        drawHeader(elapsed)
+        if drawDrawer then drawDrawer(elapsed) end
+        for label, item in pairs(writing) do
+            item.time += pendingFrame
+            if not label.Parent or item.time >= item.duration then
+                writing[label] = nil
+                if label.Parent then label.MaxVisibleGraphemes = -1 end
+            elseif item.time >= 0 then
+                label.MaxVisibleGraphemes = math.floor(item.count * item.time / item.duration)
+            end
+        end
+        pendingFrame = 0
+    end)
+    gui.Destroying:Once(function() render:Disconnect() end)
 
     local function text(value, x, y, width, size, color)
         return make("TextLabel", card, {
@@ -629,11 +686,11 @@ local function createSplash()
 
     -- Stagger the start once so all three bars keep the same rhythm.
     createHubLogo(card, px(24, 23), 42)
-    local mark = panel(card, dim(1, -66, 0, 23), px(42, 42), "2B203D", 13)
+    local mark = panel(card, dim(1, -66, 0, 23), px(42, 42), "181818", 13)
     local pulses = {}
     local pulseInfo = TweenInfo.new(0.54, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
     for index = 1, 3 do
-        local bar = panel(mark, dim(0, 13 + (index - 1) * 8, 0.5, 0), px(3, 8), "DAC6FF", 4)
+        local bar = panel(mark, dim(0, 13 + (index - 1) * 8, 0.5, 0), px(3, 8), "FFFFFF", 4)
         bar.AnchorPoint = Vector2.new(0.5, 0.5)
         bar.BackgroundTransparency = 0.35
         local pulse = TweenService:Create(bar, pulseInfo, {
@@ -644,13 +701,15 @@ local function createSplash()
             if pulses[index] and bar.Parent then pulse:Play() end
         end)
     end
-    text("Areum Hub", 80, 20, 156, 20, "FAF8FF")
-    local subtitle = text("Starting up", 80, 43, 156, 12, "C0B2DB")
-    local status = text("Preparing libraries", 24, 84, 105, 13, "E8E3F7")
-    local count = text("", 24, 84, 48, 12, "CFAEFF")
+    local brand = text("Areum Hub", 80, 19, 156, 22, "FFFFFF")
+    brand.Font = Enum.Font.GothamBold
+    typeIn(brand, 0.08, 0.36)
+    local subtitle = text("Starting up", 80, 43, 156, 12, "BEBEBE")
+    local status = text("Preparing libraries", 24, 84, 105, 13, "EEEEEE")
+    local count = text("", 24, 84, 48, 12, "C8C8C8")
     count.TextXAlignment = Enum.TextXAlignment.Right
-    local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "312B3C", 4)
-    local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "BDA5FF", 4)
+    local track = panel(card, px(24, 117), dim(1, -48, 0, 5), "303030", 4)
+    local fill = panel(track, px(0, 0), dim(0, 0, 1, 0), "F6F6F6", 4)
 
     animate(shade, 0.32, {BackgroundTransparency = 0.19})
     animate(card, 0.36, {GroupTransparency = 0, Position = dim(0.5, 0, 0.5, 0)})
@@ -663,8 +722,7 @@ local function createSplash()
         animate(fill, 0.25, {Size = dim(completed / total, 0, 1, 0)})
     end
 
-    -- The drawer is a sibling of the card. Only the drawer slides through the
-    -- clipping frame, so the loading card remains readable during the reveal.
+    -- Both panels use a shared scale and an inset outline.
     function splash:requestKey(state)
         local ban = state.ban
         if ban then
@@ -676,49 +734,46 @@ local function createSplash()
             return "cancel"
         end
         local blocked = state.status == "terminated"
-        local height = blocked and 280 or (canStore and 274 or 242)
-        local extra = height + 10
-        local groupScale = make("UIScale", stack, {Scale = 1})
-        local function fit()
-            local area = viewport.AbsoluteSize
-            groupScale.Scale = math.max(0.1, math.min(1, (area.Y - 20) / (154 + extra)))
-        end
-        local resize = viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-            fit()
-            animate(stack, 0.18, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
-        end)
+        local height = blocked and 256 or (canStore and 306 or 274)
+        extra = height + 10
         fit()
 
-        local clip = make("Frame", stack, {
-            Name = "DrawerClip", Position = px(0, 164), Size = dim(1, 0, 0, height),
-            BackgroundTransparency = 1, ClipsDescendants = true
+        local clip = make("CanvasGroup", stack, {
+            Name = "AccessPanel", Position = px(0, 180), Size = px(436, height),
+            BackgroundTransparency = 1, GroupTransparency = 1
         })
-        local drawer = panel(clip, px(0, -height), dim(1, 0, 0, height), "14131B", 16)
+        local drawer = cosmoSurface(clip)
+        local populate, draw = createConstellation()
+        populate(drawer, 7, 5, 0, 429, height - 7)
+        drawDrawer = draw
         local function caption(value, y)
             return make("TextLabel", drawer, {
                 Position = px(20, y), Size = dim(1, -40, 0, 22),
-                Text = value, BackgroundTransparency = 1,
+                Text = value, BackgroundTransparency = 1, ZIndex = 3,
                 Font = Enum.Font.GothamMedium, TextSize = 14,
-                TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left
+                TextColor3 = Color3.fromHex("FFFFFF"), TextXAlignment = Enum.TextXAlignment.Left
             })
         end
-        caption(blocked and "Terminated" or "Access key", 14)
+        local heading = caption(blocked and "Terminated" or "Access key", 18)
+        heading.Font, heading.TextSize = Enum.Font.GothamBold, 23
+        heading.Size = dim(1, -40, 0, 30)
+        typeIn(heading, 0.12, 0.32)
         local input = make("TextBox", drawer, {
-            Name = "Key", Position = px(20, 43), Size = dim(1, -40, 0, 43),
-            BackgroundColor3 = Color3.fromHex("22212C"), BorderSizePixel = 0,
+            Name = "Key", Position = px(20, 61), Size = dim(1, -40, 0, 46),
+            BackgroundColor3 = Color3.fromHex("141414"), BorderSizePixel = 0, ZIndex = 3, Visible = not blocked,
             ClearTextOnFocus = false, TextEditable = not blocked, Active = not blocked,
             Text = "", PlaceholderText = blocked and "Terminated" or "Enter your key",
-            TextColor3 = Color3.fromHex("FAF8FF"), PlaceholderColor3 = Color3.fromHex("AAA7BB"),
+            TextColor3 = Color3.fromHex("FFFFFF"), PlaceholderColor3 = Color3.fromHex("A3A3A3"),
             Font = Enum.Font.Gotham, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
             ClipsDescendants = true, MultiLine = false
         })
         make("UICorner", input, {CornerRadius = UDim.new(0, 9)})
         make("UIPadding", input, {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})
         local border = make("UIStroke", input, {
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromHex("393745")
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromHex("484848")
         })
         input.Focused:Connect(function()
-            animate(border, 0.16, {Color = Color3.fromHex("A48AE2")})
+            animate(border, 0.16, {Color = Color3.fromHex("EEEEEE")})
         end)
 
         local buttons = createAccessButtons(drawer, blocked)
@@ -748,37 +803,42 @@ local function createSplash()
 
         if blocked then
             local message = make("ScrollingFrame", drawer, {
-                Position = px(20, 94), Size = dim(1, -40, 0, height - 164),
+                Position = px(20, 64), Size = dim(1, -40, 0, height - 150), ZIndex = 3,
                 BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
                 ScrollingDirection = Enum.ScrollingDirection.Y,
                 CanvasSize = px(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y
             })
             local notice = "This key is assigned to another Roblox account. "
                 .. "Your session has ended. Reload the script to continue."
-            make("TextLabel", message, {
+            local explanation = make("TextLabel", message, {
                 Size = dim(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
                 Text = notice, TextWrapped = true, TextColor3 = errorColor,
                 TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
                 Font = Enum.Font.GothamMedium, TextSize = 16, BackgroundTransparency = 1
             })
+            typeIn(explanation, 0.36, 1.4)
         else
             local enter, free = buttons.enter, buttons.free
             if canStore then
-                local note = caption("Access keys are saved locally as plain text.", 116)
+                local note = caption("Access keys are saved locally as plain text.", 139)
                 note.TextSize = 12
-                note.TextColor3 = Color3.fromHex("B7B3C5")
+                note.TextColor3 = Color3.fromHex("B5B5B5")
+                typeIn(note, 0.48, 0.8)
                 note.TextWrapped = true
                 note.Size = dim(1, -40, 0, 34)
             end
             local hint = caption(state.remaining == 1 and "1 attempt remaining"
-                or tostring(state.remaining) .. " attempts remaining", 93)
-            hint.TextColor3 = Color3.fromHex("B7B3C5")
+                or tostring(state.remaining) .. " attempts remaining", 116)
+            hint.TextColor3 = Color3.fromHex("DADADA")
+            typeIn(hint, 0.25, 0.35)
             hint.TextSize = 13
             local pending = false
 
             -- Both plans share the same ban check. A wrong owner ends this session.
             local function submit(useFree)
                 if resolved or pending or confirming then return end
+                writing[hint] = nil
+                hint.MaxVisibleGraphemes = -1
                 local key = input.Text:match("^%s*(.-)%s*$")
                 if not useFree and key == "" then
                     hint.Text = "Enter a key to continue."
@@ -824,24 +884,22 @@ local function createSplash()
             enter.Activated:Connect(function() submit(false) end)
             free.Activated:Connect(function() submit(true) end)
             input.FocusLost:Connect(function(pressedEnter)
-                animate(border, 0.16, {Color = Color3.fromHex("393745")})
+                animate(border, 0.16, {Color = Color3.fromHex("484848")})
                 if pressedEnter then submit(false) end
             end)
             input.ReturnPressedFromOnScreenKeyboard:Connect(function() submit(false) end)
         end
 
-        animate(stack, 0.36, {Position = dim(0.5, 0, 0.5, -extra * groupScale.Scale / 2)})
-        animate(drawer, 0.40, {Position = px(0, 0)})
+        animate(clip, 0.4, {GroupTransparency = 0, Position = px(0, 164)})
         local result = decision.Event:Wait()
         decision:Destroy()
-        resize:Disconnect()
         if result == "limit" then task.wait(0.65) end
-        animate(drawer, 0.24, {Position = px(0, -height)})
-        animate(stack, 0.3, {Position = dim(0.5, 0, 0.5, 0)})
-        animate(groupScale, 0.3, {Scale = 1})
+        animate(clip, 0.24, {GroupTransparency = 1, Position = px(0, 180)})
+        extra = 0
+        fit()
         task.wait(0.31)
+        drawDrawer = nil
         clip:Destroy()
-        groupScale:Destroy()
         return result
     end
 
@@ -866,6 +924,7 @@ local function createSplash()
         animate(shade, 0.28, {BackgroundTransparency = 1})
         animate(card, 0.26, {GroupTransparency = 1, Position = dim(0.5, 0, 0.5, -8)})
         task.wait(0.29)
+        render:Disconnect()
         gui:Destroy()
     end
     return splash
