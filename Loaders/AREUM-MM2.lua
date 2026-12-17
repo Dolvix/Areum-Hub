@@ -18,7 +18,8 @@ local libraryList = {
     }
 }
 
--- Stop on mismatched versions so an older UI cannot skip the exit prompt.
+-- Defer UI version warnings until the window can display them.
+local uiVersionWarning
 local function loadLibrary(entry, stage)
     local function fail(message)
         error("[AreumUI] " .. entry.name .. ": " .. message .. "\nSource: " .. entry.url, 0)
@@ -74,7 +75,10 @@ local function loadLibrary(entry, stage)
         fail("The returned table has no CreateWindow method.")
     end
 
-    if entry.version and library.Version ~= entry.version then
+    if entry.name == "Areum UI" and entry.version and tostring(library.Version) ~= tostring(entry.version) then
+        uiVersionWarning = string.format("Expected UI version %s, loaded %s. Some controls may behave differently.",
+            entry.version, tostring(library.Version or "unknown"))
+    elseif entry.name ~= "Areum UI" and entry.version and library.Version ~= entry.version then
         fail("Expected library version " .. entry.version .. ", received " .. tostring(library.Version) .. ".")
     end
 
@@ -3979,7 +3983,7 @@ local function createWindow(AreumUI)
 end
 
 local function libraryInfo(AreumUI)
-    return "Loader version: " .. LOADER_VERSION .. "   |   UI version: " .. AreumUI.Version
+    return "Loader version: " .. LOADER_VERSION .. "   |   UI version: " .. tostring(AreumUI.Version or "unknown")
         .. "\nDeveloper: Areum"
         .. "\nPlan: " .. activePlan
         .. "\nTheme: " .. Window:GetTheme()
@@ -5687,7 +5691,15 @@ end
 Window:Open()
 startMainLoop()
 
--- A single welcome notification also demonstrates the API on startup.
+if uiVersionWarning then
+    Window:Notify({
+        Title = "UI version mismatch",
+        Description = uiVersionWarning,
+        Icon = "Info",
+        Duration = 60,
+    })
+end
+
 Window:Notify({
     Title = "Areum Hub is ready",
     Description = activePlan .. " plan is active.",
