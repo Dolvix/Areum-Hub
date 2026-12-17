@@ -19,7 +19,7 @@ Data.BannedIds = {
     -- {User = 987654321, Reason = "Your custom reason here.", UnbanDate = -1},
     -- {User = 123456789, Reason = "Example", UnbanDate = -1},
 
-    {User = 6050294663, Reason = Data.BanReasons.StolenKey, UnbanDate = -1},
+    --{User = 6050294663, Reason = Data.BanReasons.StolenKey, UnbanDate = -1},
 }
 
 return Data
