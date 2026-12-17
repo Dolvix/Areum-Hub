@@ -1192,15 +1192,15 @@ local function setShaders(enabled)
 
     local reflectance = {
         [Enum.Material.Glass] = 1,
-        [Enum.Material.Metal] = 0.55,
-        [Enum.Material.DiamondPlate] = 0.65,
-        [Enum.Material.CorrodedMetal] = 0.25,
-        [Enum.Material.SmoothPlastic] = 0.22,
-        [Enum.Material.Marble] = 0.28,
+        [Enum.Material.Metal] = 0.75,
+        [Enum.Material.DiamondPlate] = 0.85,
+        [Enum.Material.CorrodedMetal] = 0.45,
+        [Enum.Material.SmoothPlastic] = 0.42,
+        [Enum.Material.Marble] = 0.52,
     }
     local function applyPart(part)
         if shaderState ~= state or state.parts[part] or not part:IsA("BasePart")
-            or part:IsA("Terrain") or part.Transparency >= 1 or not part:IsDescendantOf(workspace) then return end
+            or part:IsA("Terrain") or not part:IsDescendantOf(workspace) then return end
         local owner = part.Parent
         while owner and owner ~= workspace do
             if owner:IsA("Tool") or owner:IsA("Accessory") or owner:IsA("Camera")
@@ -1208,7 +1208,8 @@ local function setShaders(enabled)
             owner = owner.Parent
         end
         local before = part.Reflectance
-        local target = reflectance[part.Material] or 0.12
+        -- Include every map material, even parts revealed later in the round.
+        local target = reflectance[part.Material] or 0.30
         if before >= target then return end
         part.Reflectance = target
         state.parts[part] = {before, part.Reflectance}
@@ -1226,7 +1227,7 @@ local function setShaders(enabled)
         override(Lighting, "LightingStyle", Enum.LightingStyle.Realistic)
     end)
     for key, value in pairs({
-        EnvironmentDiffuseScale = 0.32, EnvironmentSpecularScale = 0.8,
+        EnvironmentDiffuseScale = 0.32, EnvironmentSpecularScale = 1,
         GlobalShadows = true, ShadowSoftness = 0.28, Brightness = 2.6,
         ExposureCompensation = -0.1, Ambient = Color3.fromRGB(57, 59, 66),
         OutdoorAmbient = Color3.fromRGB(115, 119, 128),
@@ -1235,7 +1236,14 @@ local function setShaders(enabled)
         Color = Color3.new(0, 0, 0), Decay = Color3.fromRGB(112, 122, 140),
         Density = 0.18, Offset = 0.1, Haze = 0.65, Glare = 0.22,
     })
-    effect("SunRaysEffect", {Enabled = true, Intensity = 1, Spread = 1})
+    for _, existing in ipairs(Lighting:GetChildren()) do
+        if existing:IsA("SunRaysEffect") then override(existing, "Enabled", false) end
+    end
+    local rays = Instance.new("SunRaysEffect")
+    rays.Name = "AreumSunRays"
+    rays.Enabled, rays.Intensity, rays.Spread = true, 1, 1
+    table.insert(state.created, rays)
+    rays.Parent = Lighting
     effect("BloomEffect", {Enabled = true, Intensity = 0.12, Size = 20, Threshold = 1.5})
     effect("ColorCorrectionEffect", {
         Enabled = true, Brightness = 0, Contrast = 0.08, Saturation = 0.04,
