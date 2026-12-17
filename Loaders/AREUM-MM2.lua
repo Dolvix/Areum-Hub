@@ -2910,14 +2910,6 @@ local function createCoinTracker()
             tween:Destroy()
         end
         if not keepHidden then
-            if hidden then
-                if root and root.Parent == player.Character and player.Character then
-                    root.CFrame = CFrame.new(root.Position) * hidden.originalRotation
-                end
-                if hidden.humanoid.Parent then
-                    hidden.humanoid.AutoRotate = hidden.autoRotate
-                end
-            end
             hidden = nil
             restoreCollision()
         end
@@ -3111,21 +3103,13 @@ local function createCoinTracker()
             local p = box:PointToObjectSpace(root.Position)
             if size.Magnitude == 0 or math.abs(p.X) > size.X / 2 + 5
                 or math.abs(p.Z) > size.Z / 2 + 5 or math.abs(p.Y) > size.Y / 2 + 12 then return end
-            local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-            if not humanoid then return end
-            local _, yaw = root.CFrame:ToOrientation()
-            hidden = {
-                phase = "start", humanoid = humanoid, autoRotate = humanoid.AutoRotate,
-                originalRotation = root.CFrame.Rotation,
-                faceUp = CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.pi / 2, 0, 0),
-            }
-            humanoid.AutoRotate = false
+            hidden = {phase = "start"}
             beginTravel(player.Character)
         end
         local route = hidden
         local function move(phase, point, nextPhase)
             route.phase, route.hold = phase, nil
-            local goal = CFrame.new(point) * route.faceUp
+            local goal = root.CFrame + (point - root.Position)
             -- Only travel between coins follows the Tween Speed slider.
             local duration = if phase == "cross" then math.max((point - root.Position).Magnitude / rate, 0.01) else 0.1
             local moving = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = goal})
