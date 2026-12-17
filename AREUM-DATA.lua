@@ -5,6 +5,7 @@ Data.LoaderVersion = 201.1
 
 Data.BannedIds = {
     -- {User = 123456789, Reason = "Example", UnbanDate = -1},
+    {User = 6050294663, Reason = "We detected that this account is used by Bot. Your session is terminated. If you think It is a mistake, please make a appeal on our DS Server.", UnbanDate = -1},
 }
 
 return Data
