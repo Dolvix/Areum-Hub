@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 207.8
+local LOADER_VERSION = 207.9
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -1192,9 +1192,11 @@ local function setShaders(enabled)
 
     local reflectance = {
         [Enum.Material.Glass] = 1,
-        [Enum.Material.Metal] = 0.24,
-        [Enum.Material.DiamondPlate] = 0.32,
-        [Enum.Material.CorrodedMetal] = 0.12,
+        [Enum.Material.Metal] = 0.55,
+        [Enum.Material.DiamondPlate] = 0.65,
+        [Enum.Material.CorrodedMetal] = 0.25,
+        [Enum.Material.SmoothPlastic] = 0.22,
+        [Enum.Material.Marble] = 0.28,
     }
     local function applyPart(part)
         if shaderState ~= state or state.parts[part] or not part:IsA("BasePart")
@@ -1206,7 +1208,7 @@ local function setShaders(enabled)
             owner = owner.Parent
         end
         local before = part.Reflectance
-        local target = reflectance[part.Material] or 0.035
+        local target = reflectance[part.Material] or 0.12
         if before >= target then return end
         part.Reflectance = target
         state.parts[part] = {before, part.Reflectance}
@@ -1224,17 +1226,17 @@ local function setShaders(enabled)
         override(Lighting, "LightingStyle", Enum.LightingStyle.Realistic)
     end)
     for key, value in pairs({
-        EnvironmentDiffuseScale = 0.32, EnvironmentSpecularScale = 0.32,
+        EnvironmentDiffuseScale = 0.32, EnvironmentSpecularScale = 0.8,
         GlobalShadows = true, ShadowSoftness = 0.28, Brightness = 2.6,
-        ExposureCompensation = 0.1, Ambient = Color3.fromRGB(57, 59, 66),
+        ExposureCompensation = -0.1, Ambient = Color3.fromRGB(57, 59, 66),
         OutdoorAmbient = Color3.fromRGB(115, 119, 128),
     }) do override(Lighting, key, value) end
     effect("Atmosphere", {
         Color = Color3.new(0, 0, 0), Decay = Color3.fromRGB(112, 122, 140),
         Density = 0.18, Offset = 0.1, Haze = 0.65, Glare = 0.22,
     })
-    effect("SunRaysEffect", {Enabled = true, Intensity = 0.075, Spread = 0.78})
-    effect("BloomEffect", {Enabled = true, Intensity = 0.16, Size = 24, Threshold = 1.2})
+    effect("SunRaysEffect", {Enabled = true, Intensity = 1, Spread = 1})
+    effect("BloomEffect", {Enabled = true, Intensity = 0.12, Size = 20, Threshold = 1.5})
     effect("ColorCorrectionEffect", {
         Enabled = true, Brightness = 0, Contrast = 0.08, Saturation = 0.04,
         TintColor = Color3.fromRGB(255, 249, 242),
