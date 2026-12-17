@@ -8,13 +8,13 @@ if game.PlaceId ~= 142823291 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 205.3
+local LOADER_VERSION = 206.1
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "416"
+        version = "417"
     }
 }
 
@@ -151,10 +151,15 @@ local function forgetKey()
     end
 end
 
-local function rememberKey(key)
+local function saveSignIn(remember, plan, key)
     if not canStore then return end
-    local ok = pcall(writeJson, keyPath, {userId = account, key = key})
-    if not ok then keyWarning = "Could not save your access key." end
+    if not remember then
+        if not pcall(forgetKey) then keyWarning = "Could not clear the previous sign-in." end
+        return
+    end
+    local record = {userId = account}
+    if plan == "Free" then record.free = true else record.key = key end
+    if not pcall(writeJson, keyPath, record) then keyWarning = "Could not save your sign-in." end
 end
 
 -- A cache miss or revoked key must not cost a manual attempt. Check a fresh
@@ -168,6 +173,10 @@ local function resumePlan(auth, data)
     local ok, valid = pcall(function()
         if not isfile(keyPath) then return false end
         local saved = readJson(keyPath)
+        if saved.userId == account and saved.free == true then
+            local result = auth.new(data):UseFree()
+            return result.status == "accepted" and "Free"
+        end
         if saved.userId == account and type(saved.key) == "string" then
             local result = auth.new(data):CheckKey(saved.key)
             if result.status == "accepted" and hasPremium(result.plan) then
@@ -343,6 +352,7 @@ end
 
 -- The modal belongs to the current ScreenGui, so replacing the GUI also removes it.
 -- The same modal confirms session exits and removal of saved files.
+local popupSurface
 local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
     prompt = prompt or {}
     if gui:FindFirstChild("ConfirmExit") then return end
@@ -353,18 +363,14 @@ local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
         ZIndex = 200,
         Text = "",
         AutoButtonColor = false,
-        BackgroundColor3 = Color3.fromHex("05040A"),
+        BackgroundColor3 = Color3.fromHex("000000"),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Selectable = false,
         Active = true,
     })
 
-    local card = panel(overlay, dim(0.5, 0, 0.5, 0), dim(1, -28, 0, 204), "1B1924", 15)
-    card.AnchorPoint = Vector2.new(0.5, 0.5)
-    card.Active = true
-    make("UISizeConstraint", card, {MaxSize = Vector2.new(384, 204)})
-    make("UIStroke", card, {Color = Color3.fromHex("453B56"), Transparency = 0.25})
+    local card = popupSurface(overlay, 410, 222, motion, false)
 
     local function message(value, top, height, size, color, font)
         make("TextLabel", card, {
@@ -381,17 +387,15 @@ local function confirmExit(gui, onConfirm, onCancel, motion, prompt)
         })
     end
 
-    message(prompt.title or "End this session?", 20, 28, 19, "FAF8FF", Enum.Font.GothamBold)
-    message(prompt.description or "Areum Hub will close. You will need to run the loader again to start a new session.",
-        57, 78, 14, "CECADB", Enum.Font.Gotham)
+    message(prompt.title or "End this session?", 21, 32, 21, "FFFFFF", Enum.Font.GothamBold)
+    message(prompt.description or "Areum Hub will close. Run the loader again to start a new session.",
+        62, 82, 15, "CECECE", Enum.Font.Gotham)
 
     local half = dim(0.5, -25, 0, 44)
-    local cancel = createAction(card, "Cancel", dim(0, 20, 1, -64), half, "353140", "FAF8FF")
-    local confirm = createAction(card, prompt.action or "End session", dim(0.5, 5, 1, -64), half, "B32940", "FFFFFF")
+    local cancel = createAction(card, "Cancel", dim(0, 20, 1, -64), half, "232323", "FAFAFA")
+    local confirm = createAction(card, prompt.action or "End session", dim(0.5, 5, 1, -64), half, "F5F5F5", "080808")
 
     if motion then
-        local zoom = make("UIScale", card, {Scale = 0.95})
-        animate(zoom, 0.19, {Scale = 1})
         animate(overlay, 0.16, {BackgroundTransparency = 0.28})
     else
         overlay.BackgroundTransparency = 0.28
@@ -515,6 +519,46 @@ local function createConstellation()
         end
     end
     return constellation, draw
+end
+
+popupSurface = function(parent, width, height, motion, corner)
+    local target = corner and dim(1, -13, 1, -13) or dim(0.5, 0, 0.5, 0)
+    local group = make("CanvasGroup", parent, {
+        Name = corner and "LoaderUpdate" or "Confirmation",
+        Position = motion and target + px(0, 10) or target, Size = px(width, height),
+        AnchorPoint = corner and Vector2.new(1, 1) or Vector2.new(0.5, 0.5),
+        BackgroundTransparency = 1, GroupTransparency = motion and 1 or 0,
+        ZIndex = corner and 150 or 2,
+    })
+    local scale = make("UIScale", group, {})
+    local function fit()
+        local area = parent.AbsoluteSize
+        scale.Scale = math.max(0.1, math.min(1, (area.X - 26) / width, (area.Y - 26) / height))
+    end
+    fit()
+    local resize = parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    local surface = cosmoSurface(group)
+    surface.Active = true
+    local populate, draw = createConstellation()
+    populate(surface, 5, 3, 80, width - 88, height - 8)
+    draw(0)
+    local render
+    if motion then
+        animate(group, 0.24, {Position = target, GroupTransparency = 0})
+        local elapsed, pending = 0, 0
+        render = game:GetService("RunService").PreRender:Connect(function(dt)
+            pending += dt
+            if pending < 1 / 30 then return end
+            elapsed += pending
+            pending = 0
+            draw(elapsed)
+        end)
+    end
+    group.Destroying:Once(function()
+        resize:Disconnect()
+        if render then render:Disconnect() end
+    end)
+    return surface, group
 end
 
 local function lengthOf(value)
@@ -734,7 +778,7 @@ local function createSplash()
             return "cancel"
         end
         local blocked = state.status == "terminated"
-        local height = blocked and 256 or (canStore and 306 or 274)
+        local height = blocked and 256 or (canStore and 340 or 274)
         extra = height + 10
         fit()
 
@@ -819,8 +863,28 @@ local function createSplash()
             typeIn(explanation, 0.36, 1.4)
         else
             local enter, free = buttons.enter, buttons.free
+            local remember, pending = false, false
             if canStore then
-                local note = caption("Access keys are saved locally as plain text.", 139)
+                local toggle = make("TextButton", drawer, {
+                    Name = "RememberMe", Position = px(20, 140), Size = dim(1, -40, 0, 34),
+                    Text = "Remember Me", Font = Enum.Font.GothamMedium, TextSize = 14,
+                    TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromHex("F4F4F4"),
+                    BackgroundTransparency = 1, ZIndex = 4,
+                })
+                local box = panel(toggle, dim(1, -22, 0, 7), px(20, 20), "141414", 6)
+                make("UIStroke", box, {Color = Color3.fromHex("777777"), Thickness = 1})
+                local check = make("TextLabel", box, {
+                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+                    Text = "✓", Font = Enum.Font.GothamBold, TextSize = 16,
+                    TextColor3 = Color3.fromHex("090909"), TextTransparency = 1,
+                })
+                toggle.Activated:Connect(function()
+                    if pending or resolved or confirming then return end
+                    remember = not remember
+                    animate(box, 0.15, {BackgroundColor3 = Color3.fromHex(remember and "F5F5F5" or "141414")})
+                    animate(check, 0.15, {TextTransparency = remember and 0 or 1})
+                end)
+                local note = caption("Saves your Free choice or a plain-text key on this device.", 171)
                 note.TextSize = 12
                 note.TextColor3 = Color3.fromHex("B5B5B5")
                 typeIn(note, 0.48, 0.8)
@@ -832,7 +896,6 @@ local function createSplash()
             hint.TextColor3 = Color3.fromHex("DADADA")
             typeIn(hint, 0.25, 0.35)
             hint.TextSize = 13
-            local pending = false
 
             -- Both plans share the same ban check. A wrong owner ends this session.
             local function submit(useFree)
@@ -859,8 +922,8 @@ local function createSplash()
                 if reply.status == "accepted" or reply.status == "banned" or reply.status == "terminated" then
                     enter:Destroy()
                     free:Destroy()
-                    if reply.status == "accepted" and hasPremium(reply.plan) then
-                        rememberKey(key)
+                    if reply.status == "accepted" and (reply.plan == "Free" or hasPremium(reply.plan)) then
+                        saveSignIn(remember, reply.plan, key)
                     end
                     finish(reply)
                     return
@@ -955,7 +1018,7 @@ local function authorize()
     local state = authSession:Status()
     local restored = state.status == "ready" and resumePlan(auth, data)
     if restored then
-        stage("Access", restored .. " key verified")
+        stage("Access", restored .. " access restored")
         activePlan = restored
         return true
     end
@@ -3707,23 +3770,31 @@ local function createReleaseCheck()
         if dismissed == version or (card and advertised == version) then return end
         if card then card:Destroy() end
         advertised = version
-        local notice = panel(Window.ScreenGui, dim(1, -14, 1, -14), dim(1, -28, 0, 116), "201D2B", 12)
+        local surface, notice = popupSurface(Window.ScreenGui, 388, 174, Window.Animations, true)
         card = notice
-        notice.AnchorPoint, notice.ZIndex, notice.Active = Vector2.new(1, 1), 150, true
-        make("UISizeConstraint", notice, {MaxSize = Vector2.new(330, 116)})
-        local label = make("TextLabel", notice, {
-            Position = px(15, 8), Size = dim(1, -30, 0, 55), BackgroundTransparency = 1,
-            Font = Enum.Font.GothamMedium, TextSize = 14, TextWrapped = true,
-            TextColor3 = Color3.fromHex("F4F2FB"), TextXAlignment = Enum.TextXAlignment.Left,
-            Text = "Loader update available\nVersion " .. LOADER_VERSION .. " → " .. version,
+        Window.UpdateNoticeHeight = 184
+        Window:_layoutNotices()
+        createHubLogo(surface, px(18, 15), 28)
+        make("TextLabel", surface, {
+            Position = px(56, 14), Size = dim(1, -74, 0, 30), BackgroundTransparency = 1,
+            Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = Color3.fromHex("FFFFFF"),
+            TextXAlignment = Enum.TextXAlignment.Left, Text = "Areum Hub update available",
         })
-        local later = createAction(notice, "Later", px(14, 66), dim(0.5, -19, 0, 36), "393745", "FFFFFF")
-        local reload = createAction(notice, "Reload", dim(0.5, 5, 0, 66), dim(0.5, -19, 0, 36), "A48AE2", "14131B")
+        local label = make("TextLabel", surface, {
+            Position = px(18, 49), Size = dim(1, -36, 0, 52), BackgroundTransparency = 1,
+            Font = Enum.Font.Gotham, TextSize = 14, TextWrapped = true,
+            TextColor3 = Color3.fromHex("D5D5D5"), TextXAlignment = Enum.TextXAlignment.Left,
+            Text = "You’re running version " .. LOADER_VERSION .. ". Reload to switch to version " .. version .. " or keep your current session open.",
+        })
+        local later = createAction(surface, "Later", px(18, 110), dim(0.5, -23, 0, 40), "232323", "FFFFFF")
+        local reload = createAction(surface, "Reload", dim(0.5, 5, 0, 110), dim(0.5, -23, 0, 40), "F5F5F5", "080808")
         local loading = false
         later.Activated:Connect(function()
             if loading or not current() then return end
             dismissed, card = version, nil
             notice:Destroy()
+            Window.UpdateNoticeHeight = nil
+            Window:_layoutNotices()
         end)
         reload.Activated:Connect(function()
             if loading or not current() then return end
@@ -3885,7 +3956,7 @@ local function createWindow(AreumUI)
         Name = "AreumHub_MM2",
         ToggleKey = Enum.KeyCode.LeftControl,
         Title = "Areum Hub",
-        Theme = "Violet",
+        Theme = "Cosmo",
         Premium = hasPremium(activePlan),
         Size = Vector2.new(720, 470),
 
@@ -4089,10 +4160,6 @@ function runtime.Set(id, value)
         notifyPremium("Monochrome")
         return false
     end
-    if id == "theme" and value == "Cosmo" and not hasPremium(activePlan) then
-        notifyPremium("Cosmo")
-        return false
-    end
     if (id == "background" or id == "transparency") and Window:GetTheme() == "Cosmo" then
         return false
     end
@@ -4257,9 +4324,6 @@ local function applyConfig(config)
             value = farmModes[1]
         elseif entry.id == "skybox_preset" and value == "Monochrome" and not hasPremium(activePlan) then
             value = "None"
-        elseif entry.id == "theme" and value == "Cosmo" and not hasPremium(activePlan) then
-            value = "Violet"
-            notifyPremium("Cosmo")
         elseif entry.id == "background" and Window:GetTheme() == "Cosmo" then
             value = ""
         elseif entry.id == "transparency" and Window:GetTheme() == "Cosmo" then
@@ -4712,16 +4776,16 @@ local function buildConfigManager(tab)
         end
     end
 
-    tab:CreateSection("Saved access key")
+    tab:CreateSection("Remember Me")
     if canStore then
         tab:CreateInfoBox({
             Name = "Local sign-in",
-            Text = "Your key is stored separately in plain text on this device. Forget it to enter a key next time."
+            Text = "Forget your saved Free choice or access key to choose a plan next time."
         })
-        addButton(tab, "Forget saved key", function()
-            confirmStorage("Forget saved key?", "Your current session will stay open. Next time you can choose a plan again.", function()
+        addButton(tab, "Forget saved sign-in", function()
+            confirmStorage("Forget saved sign-in?", "Your current session will stay open. Next time you can choose a plan again.", function()
                 local ok = pcall(forgetKey)
-                configNotice(ok and "Saved key removed." or "Could not remove the key.", not ok)
+                configNotice(ok and "Saved sign-in removed." or "Could not remove the saved sign-in.", not ok)
             end, "Forget")
         end)
     else
@@ -5436,12 +5500,6 @@ local function buildAppearance(Appearance, AreumUI, Home, Status)
     end
 
     setting(Appearance, "theme", "Dropdown", {
-        PremiumItems = {Cosmo = true},
-        CanSelect = function(name, silent)
-            if name ~= "Cosmo" or hasPremium(activePlan) then return true end
-            if not silent then notifyPremium("Cosmo") end
-            return false
-        end,
         Name = "Theme",
         Items = Window:GetThemes(),
         Default = Window:GetTheme(),

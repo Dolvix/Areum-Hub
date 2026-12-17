@@ -4,7 +4,7 @@
 -- For an embedded example with no HTTP dependency, use AREUM-STANDALONE.lua.
 
 local AreumUI = {
-    Version = "416",
+    Version = "417",
     Themes = {},
     Icons = {},
 }
@@ -374,7 +374,8 @@ function Window:_layoutNotices()
     if area.X <= 0 or area.Y <= 0 then return end
 
     local width = math.min(CARD_WIDTH, math.max(1, area.X - 2 * CARD_MARGIN))
-    local room = math.max(80, area.Y - 2 * CARD_MARGIN)
+    local reserved = self.UpdateNoticeHeight or 0
+    local room = math.max(80, area.Y - 2 * CARD_MARGIN - reserved)
     local used = 0
 
     -- Queue overflow instead of expiring cards above the top edge of the screen.
@@ -398,7 +399,7 @@ function Window:_layoutNotices()
         used += height + CARD_GAP
     end
 
-    local offset = CARD_MARGIN
+    local offset = CARD_MARGIN + reserved
     for i = #self.notices, 1, -1 do
         local notice = self.notices[i]
         local height = heightOf(notice)
@@ -458,14 +459,13 @@ function Window:_showNotice(notice, target, width, height)
 
     -- Only the group opacity is animated. Theme colors belong to the inner panel.
     local surface = rounded(create("Frame", card, {
-        Position = fromOffset(1, 1),
-        Size = udim2(1, -2, 1, -2),
-        BackgroundTransparency = 0.02
+        Position = fromOffset(3, 3),
+        Size = udim2(1, -6, 1, -6),
+        BackgroundColor3 = hex("090909"), BackgroundTransparency = 0
     }), 13)
-    self:_bindColor(surface, "BackgroundColor3", function(themeData)
-        return themeData.Sidebar:Lerp(themeData.Row, 0.55)
-    end)
-    self:_addStroke(surface)
+    create("UIStroke", surface, {Color = hex("454545"), Thickness = 1})
+    local function cosmoText() return hex("F5F5F5") end
+    local function cosmoMuted() return hex("C6C6C6") end
 
     local titleLeft = 16
     if notice.image then
@@ -474,19 +474,19 @@ function Window:_showNotice(notice, target, width, height)
         if notice.image == AreumUI.Icons.Star then
             image.ImageColor3 = hex("FFFFFF")
         elseif notice.preset then
-            self:_bindColor(image, "ImageColor3", "Light")
+            self:_bindColor(image, "ImageColor3", cosmoText)
         end
         titleLeft = 45
     end
 
     local heading = self:_label(surface, notice.title, fromOffset(titleLeft, 13),
-        udim2(1, -titleLeft - 46, 0, 24), "Text")
+        udim2(1, -titleLeft - 46, 0, 24), cosmoText)
     heading.Font = Enum.Font.GothamBold
     heading.TextSize = 15
 
     if notice.description ~= "" then
         local body = self:_label(surface, notice.description, fromOffset(16, 41),
-            udim2(1, -32, 1, -57), "TextMuted")
+            udim2(1, -32, 1, -54), cosmoMuted)
         body.TextWrapped = true
         body.Font = Enum.Font.Gotham
         body.TextYAlignment = Enum.TextYAlignment.Top
@@ -498,7 +498,7 @@ function Window:_showNotice(notice, target, width, height)
         Position = udim2(1, -42, 0, 5)
     })
     local cross = icon(close, "Close", 14, white)
-    self:_bindColor(cross, "ImageColor3", "TextMuted")
+    self:_bindColor(cross, "ImageColor3", cosmoMuted)
     close.Activated:Connect(function()
         self:_dismissNotice(notice)
     end)
@@ -508,12 +508,12 @@ function Window:_showNotice(notice, target, width, height)
         Size = udim2(1, -30, 0, 2),
         BackgroundTransparency = 0.35
     }), 2)
-    self:_bindColor(track, "BackgroundColor3", "Stroke")
+    self:_bindColor(track, "BackgroundColor3", function() return hex("404040") end)
     local meter = rounded(create("Frame", track, {
         Size = fromScale(1, 1),
         BackgroundTransparency = 0
     }), 2)
-    self:_bindColor(meter, "BackgroundColor3", "Accent")
+    self:_bindColor(meter, "BackgroundColor3", cosmoText)
 
     self:_tween(card, "Position", fromOffset(0, 0), 0.32)
     self:_tween(card, "GroupTransparency", 0, 0.24)
@@ -667,7 +667,7 @@ end
 function Window:GetThemes()
     local names = {}
     for name in pairs(AreumUI.Themes) do
-        if name ~= "Cosmo" or self.ShowPremiumThemes then table.insert(names, name) end
+        table.insert(names, name)
     end
     table.sort(names)
     return names
@@ -707,7 +707,6 @@ function Window:SetTheme(name)
     if self.Destroyed or not themeData then
         return false
     end
-    if name == "Cosmo" and not self.Premium then return false end
     self.CurrentThemeName, self.ThemeData = name, themeData
     self.BgImage.Visible = name ~= "Cosmo"
     if name == "Cosmo" then self.CustomBackground = "" end
@@ -1072,10 +1071,8 @@ function AreumUI:CreateWindow(config)
         BackgroundTransparency = math.clamp(tonumber(config.BackgroundTransparency) or 0.65, 0, 1),
         ToggleKey = config.ToggleKey,
         Premium = config.Premium == true,
-        ShowPremiumThemes = config.Premium ~= nil,
         CustomBackground = "",
-        CurrentThemeName = AreumUI.Themes[config.Theme] and (config.Theme ~= "Cosmo" or config.Premium == true)
-            and config.Theme or "Violet"
+        CurrentThemeName = AreumUI.Themes[config.Theme] and config.Theme or "Cosmo"
     }, Window)
     if window.ToggleKey == nil then
         window.ToggleKey = Enum.KeyCode.LeftControl
