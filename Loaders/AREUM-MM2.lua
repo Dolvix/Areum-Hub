@@ -2910,6 +2910,14 @@ local function createCoinTracker()
             tween:Destroy()
         end
         if not keepHidden then
+            if hidden then
+                if root and root.Parent == player.Character and player.Character then
+                    root.CFrame = CFrame.new(root.Position) * hidden.originalRotation
+                end
+                if hidden.humanoid.Parent then
+                    hidden.humanoid.AutoRotate = hidden.autoRotate
+                end
+            end
             hidden = nil
             restoreCollision()
         end
@@ -3103,15 +3111,23 @@ local function createCoinTracker()
             local p = box:PointToObjectSpace(root.Position)
             if size.Magnitude == 0 or math.abs(p.X) > size.X / 2 + 5
                 or math.abs(p.Z) > size.Z / 2 + 5 or math.abs(p.Y) > size.Y / 2 + 12 then return end
-            hidden = {phase = "start"}
+            local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+            if not humanoid then return end
+            local _, yaw = root.CFrame:ToOrientation()
+            hidden = {
+                phase = "start", humanoid = humanoid, autoRotate = humanoid.AutoRotate,
+                originalRotation = root.CFrame.Rotation,
+                faceUp = CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.pi / 2, 0, 0),
+            }
+            humanoid.AutoRotate = false
             beginTravel(player.Character)
         end
         local route = hidden
         local function move(phase, point, nextPhase)
             route.phase, route.hold = phase, nil
-            local goal = root.CFrame + (point - root.Position)
+            local goal = CFrame.new(point) * route.faceUp
             -- Only travel between coins follows the Tween Speed slider.
-            local duration = if phase == "cross" then math.max((point - root.Position).Magnitude / rate, 0.01) else 0.2
+            local duration = if phase == "cross" then math.max((point - root.Position).Magnitude / rate, 0.01) else 0.1
             local moving = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = goal})
             tween = moving
             completed = moving.Completed:Connect(function(state)
@@ -3130,7 +3146,7 @@ local function createCoinTracker()
                     move("rise", destination, "pause")
                 elseif nextPhase == "pause" then
                     arrived = os.clock()
-                    task.delay(0.2, function()
+                    task.delay(0.1, function()
                         if hidden ~= route or route.phase ~= "pause" then return end
                         move("return", destination + route.offset, "ready")
                     end)
@@ -4424,6 +4440,17 @@ local function markSpeedLimit(id, limit)
     local track = hit and hit:FindFirstChildOfClass("Frame")
     local fill = track and track:FindFirstChildOfClass("Frame")
     if not fill then return end
+    -- Sibling sorting requires the thumb and marker to share a parent.
+    local thumb = fill:FindFirstChildOfClass("Frame")
+    if thumb then
+        thumb.Parent = hit
+        thumb.ZIndex = hit.ZIndex + 3
+        local function positionThumb()
+            thumb.Position = UDim2.fromScale(fill.Size.X.Scale, 0.5)
+        end
+        positionThumb()
+        Window:_connect(fill:GetPropertyChangedSignal("Size"), positionThumb)
+    end
     local red = Color3.fromRGB(255, 139, 145)
     local icon = "rbxassetid://18576886056"
     local ratio = (limit - entry.options.Min) / (entry.options.Max - entry.options.Min)
