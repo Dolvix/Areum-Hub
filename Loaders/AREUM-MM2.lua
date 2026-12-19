@@ -3,18 +3,18 @@
 -- Local interface, movement, collision protection and visual effects.
 
 -- Stop before creating UI, accessing storage or requesting any remote modules.
-if game.PlaceId ~= 142823291 then
+if game.PlaceId ~= 142823291 and game.PlaceId ~= 80469437126309 then
     return
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 207.9
+local LOADER_VERSION = 208.1
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "417"
+        version = "416"
     }
 }
 
@@ -3116,7 +3116,7 @@ end
 -- Tween strategy. The bag confirms gains, even if a coin disappears before touch fires.
 local function createCoinTracker()
     local player = Players.LocalPlayer
-    local path = {"MainGUI", "Game", "CoinBags", "Container", "Coin", "CurrencyFrame", "Icon", "Coins"}
+    local path = {"MainGUI", "Game", "CoinBags", "Container", "SnowToken", "CurrencyFrame", "Icon", "Coins"}
     local baseSpeed = 16
     local label, labelChanged, lastCount
     local root, container, target, tween, touch, completed, markerRemoved
@@ -4994,8 +4994,8 @@ local function buildAutofarm(Autofarm)
     Autofarm:CreateInfoBox({
         Name = "Autofarm Info",
         Text = [[
-            The autofarm will automatically collect coins and event currency for you.
-            You can configure the amount of coins to farm, the method of farming.
+            Auto-Farm Currency tracks your SnowToken bag.
+            Choose a collection method and set your bag limit below.
             Please note that some features are only available for Premium users ⭐
             Have a nice farm!
         ]]
@@ -5009,12 +5009,7 @@ local function buildAutofarm(Autofarm)
     Autofarm:CreateSection("Autofarm | Methods")
 
     setting(Autofarm, "autofarm_process", "Toggle", {
-        Name = "Autofarm Coins",
-        Default = false,
-    })
-
-    setting(Autofarm, "autofarm_event_currency_process", "Toggle", {
-        Name = "Autofarm Event Currency [DISABLED]",
+        Name = "Auto-Farm Currency",
         Default = false,
     })
 
