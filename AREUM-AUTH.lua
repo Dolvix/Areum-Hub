@@ -7,6 +7,7 @@ local bindings = {
     {"1", {6050294663}, "Developer"},
     {"dev-mode", {6050294663}, "Developer"},
     {"PLUS-x0dt-9wxq-9ld0", {6050294663}, "Premium"},
+    {"12345", {12229136554}, "Premium"},
     {"PLUS-k7s9-n39g-1mmf", {6132071143}, "Premium"},
     {"PLUS-sZ1x-f93o-s3m1", {400345609}, "Premium"},
     -- END OWNER KEYS
