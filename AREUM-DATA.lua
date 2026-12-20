@@ -1,7 +1,7 @@
 -- Premium records live in AREUM-AUTH.lua. Bans apply to all plans.
 local Data = {}
 -- Publish the new MM2 loader first, then raise this release number.
-Data.LoaderVersion = 209.6
+Data.LoaderVersion = 210.2
 
 Data.BanReasons = {
     StolenKey = "This account used a Premium key obtained without the owner's permission.",

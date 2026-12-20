@@ -8,7 +8,7 @@ if game.PlaceId ~= 142823291 and game.PlaceId ~= 80469437126309 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 209.6
+local LOADER_VERSION = 210.2
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
@@ -2474,6 +2474,7 @@ end
 
 -- One catalog drives both the dropdown and the AFK dashboard.
 local farmModes = {"Teleport to Coins", "Tween to Coins", "Hidden Tween to Coins"}
+local collectionMethods = {"Closest", "Random"}
 local premiumModes = {
     ["Hidden Tween to Coins"] = true,
 }
@@ -2549,7 +2550,7 @@ local function createAfkView()
         counters[spec[1]] = text(card, "0", 4, 33, 158, 44, 30, white, Enum.Font.GothamBold)
     end
 
-    local controls = round(frame(body, 0, 258, 520, 244, ink), 16)
+    local controls = round(frame(body, 0, 258, 520, 324, ink), 16)
     outline(controls, white, 0.84)
     local toggle = button(controls, "", 16, 16, 488, 54, ink, mint, function()
         runtime.Set("autofarm_process", not parameters.autofarm_process)
@@ -2579,7 +2580,17 @@ local function createAfkView()
         borders[option] = outline(choice, mint, 1)
         choices[option] = choice
     end
-    local leave = button(body, "Leave AFK Mode", 0, 520, 520, 64, white, rgb(22, 23, 27), function()
+    text(controls, "Collection Method", 16, 236, 488, 34, 15, soft)
+    local methodButtons, methodBorders = {}, {}
+    for i, method in ipairs(collectionMethods) do
+        local choice = button(controls, method, 16 + (i - 1) * 248, 270, 240, 38, white, tile, function()
+            runtime.Set("collection_method", method)
+        end)
+        choice.TextSize = 15
+        methodButtons[method] = choice
+        methodBorders[method] = outline(choice, mint, 1)
+    end
+    local leave = button(body, "Leave AFK Mode", 0, 600, 520, 64, white, rgb(22, 23, 27), function()
         runtime.Set("afk_mode", false)
     end)
     leave.TextSize = 19
@@ -2588,13 +2599,13 @@ local function createAfkView()
     local function layout()
         local size = bg.AbsoluteSize
         local wide = size.X > size.Y * 1.82
-        local w, h = wide and 1064 or 520, wide and 326 or 584
+        local w, h = wide and 1064 or 520, wide and 406 or 664
         body.Size = offset(w, h)
         fit.Scale = math.clamp(math.min((size.X - 32) / w, (size.Y - 32) / h), 0.1, 1.35)
-        intro.Position = offset(0, wide and 38 or 0)
-        stats.Position = offset(0, wide and 189 or 148)
+        intro.Position = offset(0, wide and 78 or 0)
+        stats.Position = offset(0, wide and 229 or 148)
         controls.Position = wide and offset(544, 0) or offset(0, 258)
-        leave.Position = wide and offset(544, 262) or offset(0, 520)
+        leave.Position = wide and offset(544, 342) or offset(0, 600)
     end
     bg:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
     layout()
@@ -2606,7 +2617,7 @@ local function createAfkView()
             object[property] = value
         end
     end
-    local lastOn, lastStrategy
+    local lastOn, lastStrategy, lastMethod
     local function refresh()
         local on = parameters.autofarm_process == true
         if lastOn ~= on then
@@ -2623,6 +2634,14 @@ local function createAfkView()
                 local selected = option == lastStrategy
                 tint(b, "BackgroundColor3", selected and rgb(22, 51, 45) or tile)
                 tint(borders[option], "Transparency", selected and 0.18 or 1)
+            end
+        end
+        if lastMethod ~= parameters.collection_method then
+            lastMethod = parameters.collection_method
+            for method, choice in pairs(methodButtons) do
+                local selected = method == lastMethod
+                tint(choice, "BackgroundColor3", selected and rgb(22, 51, 45) or tile)
+                tint(methodBorders[method], "Transparency", selected and 0.18 or 1)
             end
         end
         for key, label in pairs(counters) do
@@ -3127,6 +3146,8 @@ local function createCoinTracker()
     local simulation, addedPart
     local originalCollision = {}
     local hidden, activeMode
+    local randomTarget
+    local coinRandom = Random.new()
 
     local function alive()
         return player:GetAttribute("Alive") == true
@@ -3265,6 +3286,7 @@ local function createCoinTracker()
 
     local function resetRoute()
         cancelMove()
+        randomTarget = nil
         root, container, lastPickup = nil, nil, nil
         pendingCoin, pendingUntil = nil, nil
     end
@@ -3367,13 +3389,32 @@ local function createCoinTracker()
         cancelMove()
     end
 
-    local function nearest(now)
-        local best, shortest = nil, math.huge
+    local function eligible(coin, now)
+        return available(coin) and not collected[coin] and (retryAfter[coin] or 0) <= now
+    end
+
+    local function selectCoin(now)
+        local random = parameters.collection_method == "Random"
+        -- Keep the same draw throughout the distance-based wait.
+        if random and randomTarget and eligible(randomTarget, now) then
+            return randomTarget, (root.Position - randomTarget.Position).Magnitude
+        end
+        randomTarget = nil
+        local best, shortest, count = nil, math.huge, 0
         for _, coin in ipairs(container:GetChildren()) do
-            if not available(coin) then continue end
-            if collected[coin] or (retryAfter[coin] or 0) > now then continue end
-            local distance = (root.Position - coin.Position).Magnitude
-            if distance < shortest then best, shortest = coin, distance end
+            if not eligible(coin, now) then continue end
+            if random then
+                -- Reservoir sampling gives every eligible coin an equal chance.
+                count += 1
+                if coinRandom:NextInteger(1, count) == 1 then best = coin end
+            else
+                local distance = (root.Position - coin.Position).Magnitude
+                if distance < shortest then best, shortest = coin, distance end
+            end
+        end
+        if random and best then
+            randomTarget = best
+            return best, (root.Position - best.Position).Magnitude
         end
         return best, shortest
     end
@@ -3507,8 +3548,9 @@ local function createCoinTracker()
             return
         end
         if not container or not bagReady then return end
-        local coin, distance = nearest(now)
+        local coin, distance = selectCoin(now)
         if not coin or (lastPickup and now - lastPickup < distance / 25) then return end
+        randomTarget = nil
         target, destination = coin, coin.Position
         if root.CanTouch then
             touch = root.Touched:Connect(function(part)
@@ -3589,17 +3631,19 @@ local function createCoinTracker()
                 return
             end
         end
-        local coin, distance = nearest(now)
+        local coin, distance = selectCoin(now)
         if not coin then return end
         if teleporting then
             local multiplier = math.clamp(tonumber(values.teleport_speed_rate) or 1, 0.5, 4)
             local waitTime = (distance / 10) * multiplier
             if lastPickup and now - lastPickup < waitTime then return end
+            randomTarget = nil
             teleportToCoin(coin)
             return
         end
         local waitTime = distance / 25
         if lastPickup and now - lastPickup < waitTime then return end
+        randomTarget = nil
         travel(coin, distance, rate)
     end
 
@@ -4327,6 +4371,7 @@ end
 local function validateConfig(config)
     assert(config.schema == 1 and type(config.values) == "table")
     if config.values.fetch_version == nil then config.values.fetch_version = false end
+    if config.values.collection_method == nil then config.values.collection_method = "Closest" end
     -- Older profiles used two dropdowns and recorded the active one separately.
     local previous = config.activeStrategy or config.values.autofarm_mode
     config.values.autofarm_mode = table.find(farmModes, previous) and previous or farmModes[1]
@@ -5034,6 +5079,12 @@ local function buildAutofarm(Autofarm)
             if not silent then notifyPremium(mode) end
             return false
         end,
+    })
+
+    setting(Autofarm, "collection_method", "Dropdown", {
+        Name = "Collection Method",
+        Items = collectionMethods,
+        Default = "Closest",
     })
 
     Autofarm:CreateInfoBox({
