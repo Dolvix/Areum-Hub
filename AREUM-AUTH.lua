@@ -3,6 +3,7 @@ local Auth = {Version = "owner-3"}
 
 -- Add {"YOUR-KEY", {123456789, 987654321}, "Premium"}, below. Anyone reading this script can see the keys.
 local bindings = {
+    {"holidays", "Everyone", "Premium"},
     {"Admin", {6050294663}, "Admin"},
     {"1", {6050294663}, "Developer"},
     {"dev-mode", {6050294663}, "Developer"},
@@ -42,6 +43,8 @@ function Auth.new(data)
             and record[1]:match("^%s*(.-)%s*$")
         local ids = type(record) == "table" and record[2]
         local plan = type(record) == "table" and record[3]
+        -- Only this promotion can grant access without an owner list.
+        local public = key == "holidays" and ids == "Everyone" and plan == "Premium"
         local valid = type(ids) == "table" and #ids > 0
             and (plan == "Premium" or plan == "Admin" or plan == "Developer")
         local allowed = {}
@@ -55,8 +58,8 @@ function Auth.new(data)
                 allowed[id] = true
             end
         end
-        if key and key ~= "" and valid and owners[key] == nil then
-            owners[key] = {plan = plan, allowed = allowed}
+        if key and key ~= "" and (valid or public) and owners[key] == nil then
+            owners[key] = {plan = plan, allowed = allowed, public = public}
         else
             if key and key ~= "" then owners[key] = false end
             warn("[Areum] Disabled invalid or duplicate key at row", index)
@@ -82,7 +85,7 @@ function Auth.new(data)
         if state.status ~= "ready" then return state end
         local key = type(submitted) == "string" and submitted:match("^%s*(.-)%s*$") or ""
         local owner = owners[key]
-        if owner and owner.allowed[userId] then
+        if owner and (owner.public or owner.allowed[userId]) then
             return {status = "accepted", plan = owner.plan}
         end
         if owner then

@@ -8,13 +8,13 @@ if game.PlaceId ~= 142823291 and game.PlaceId ~= 80469437126309 then
 end
 
 -- Add further dependencies in initialization order. Each must return a table.
-local LOADER_VERSION = 208.1
+local LOADER_VERSION = 209.6
 local releaseRoot = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/"
 local libraryList = {
     {
         name = "Areum UI",
         url = "https://raw.githubusercontent.com/Dolvix/Areum-Hub/refs/heads/main/Libraries/AREUM-GUI-LIBRARY.lua",
-        version = "416"
+        version = "417"
     }
 }
 
@@ -2475,7 +2475,6 @@ end
 -- One catalog drives both the dropdown and the AFK dashboard.
 local farmModes = {"Teleport to Coins", "Tween to Coins", "Hidden Tween to Coins"}
 local premiumModes = {
-    ["Tween to Coins"] = true,
     ["Hidden Tween to Coins"] = true,
 }
 
@@ -3531,7 +3530,7 @@ local function createCoinTracker()
         end
         local teleporting = mode == "Teleport to Coins"
         local enabled = values.autofarm_process and not values.stay_in_lobby
-            and (teleporting or (premiumModes[mode] and not modeLocked(mode)))
+            and table.find(farmModes, mode) ~= nil and not modeLocked(mode)
         local character = player.Character
         local current = character and character:FindFirstChild("HumanoidRootPart")
         if not enabled or not alive() or not current or not current:IsDescendantOf(workspace) then
@@ -3974,7 +3973,6 @@ local premiumIds = {
     shaders = true,
     rejoin_on_player_count = true,
     player_count = true,
-    tween_speed = true,
     fling_murder_on_finish = true,
     shoot_murder_on_finish = true,
     kill_all_on_finish = true,
@@ -5053,7 +5051,7 @@ local function buildAutofarm(Autofarm)
     })
 
     setting(Autofarm, "tween_speed", "Slider", {
-        Name = "Tween Speed ⭐",
+        Name = "Tween Speed",
         Min = 0.5,
         Max = 5,
         Default = 1,
