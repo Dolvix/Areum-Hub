@@ -1436,7 +1436,7 @@ local function createReleaseCheck()
             if loading or not current() then return end
             loading, reload.Text = true, "Loading..."
             local ok, chunk = pcall(function()
-                local source = game:HttpGet(releaseRoot .. "Loaders/AREUM_LARPGRAM.lua?v=" .. version)
+                local source = game:HttpGet(releaseRoot .. "Loaders/AREUM-LARPGRAM.lua?v=" .. version)
                 local build = tonumber(source:match("local%s+LOADER_VERSION%s*=%s*([%d%.]+)"))
                 if not build or build < version then return nil end
                 return loadstring(source, "@AREUM_LARPGRAM")
@@ -1624,10 +1624,11 @@ local function setting(tab, id, kind, options)
     local apply = options.Callback
     options.Callback = function(value)
         if stopped then return end
-        if apply then apply(value) end
         syncEntry(entry)
+        if apply then apply(value) end
     end
-    local control = tab["Create" .. kind](tab, options)
+    local createControl = options.Factory or tab["Create" .. kind]
+    local control = createControl(tab, options)
     entry.control = control
     syncEntry(entry)
     if kind == "TextBox" then
@@ -1644,6 +1645,7 @@ function runtime.Set(id, value)
     if stopped or not entry then return false end
 
     local kind = entry.kind
+    if entry.options.Validate and not entry.options.Validate(value) then return false end
     if kind == "TextBox" then
         if type(value) ~= "string" then return false end
         entry.control.Text = value
@@ -1713,7 +1715,13 @@ local function validateConfig(config)
     for _, entry in ipairs(settings) do
         local value = config.values[entry.id]
         local kind = entry.kind
-        if kind == "Toggle" then
+        if value == nil and entry.options.Default ~= nil then
+            value = entry.options.Default
+            config.values[entry.id] = value
+        end
+        if entry.options.Validate then
+            assert(entry.options.Validate(value))
+        elseif kind == "Toggle" then
             assert(type(value) == "boolean")
         elseif kind == "Slider" then
             assert(type(value) == "number" and value >= entry.options.Min and value <= entry.options.Max)
@@ -2203,6 +2211,262 @@ local function buildHome(Home, AreumUI)
     end)
 end
 
+local giftNames = {
+    "Ice Cream",
+    "Vice Cream",
+    "Fresh Socks",
+    "Lol Pop",
+    "Liberty Figure",
+    "Desk Calendar",
+    "Winter Wreath",
+    "Bunny Muffin",
+    "Jingle Bells",
+    "Flying Broom",
+    "Toy Bear",
+    "Scared Cat",
+    "Loot Bag",
+    "Light Sword",
+    "Resistance Dog",
+    "Plush Pepe",
+    "Ginger Cookie",
+    "Hoarse Horse",
+    "Creamy Bowl",
+    "Sakura Flower",
+    "Bow Tie",
+    "Chill Flame",
+    "Jolly Chimp",
+    "Evil Eye",
+    "Mood Pack",
+    "Input Key",
+    "Snoop Dogg",
+    "Myth Mask",
+    "Signet Ring",
+    "Swiss Watch",
+    "Astral Shard",
+    "Nail Bracelet",
+    "Durov's Cap",
+    "Heroic Helmet",
+    "Winter Bear",
+}
+
+local function validPrice(text)
+    return type(text) == "string" and (text == "" or
+        (text:match("^%d+%.?%d*$") ~= nil and tonumber(text) < math.huge))
+end
+
+local function validGifts(values)
+    if type(values) ~= "table" then return false end
+    for name, item in pairs(values) do
+        if not table.find(giftNames, name) or type(item) ~= "table"
+            or type(item.selected) ~= "boolean" or not validPrice(item.price)
+            or not validPrice(item.black) then return false end
+    end
+    return true
+end
+
+-- Keep the multi-select local to Larpgram so existing UI library releases work.
+local function createGiftPicker(tab, options)
+    local row = tab:_row(54)
+    row.ClipsDescendants = true
+    local function button(parent, caption, position, size)
+        local b = make("TextButton", parent, {
+            Position = position, Size = size, BackgroundTransparency = 1,
+            Font = Enum.Font.GothamMedium, TextSize = 14, Text = caption,
+            TextTruncate = Enum.TextTruncate.AtEnd, BorderSizePixel = 0,
+        })
+        Window:_bindColor(b, "TextColor3", "Text")
+        b.Activated:Connect(playClick)
+        return b
+    end
+    local head = button(row, "", px(0, 0), dim(1, 0, 0, 54))
+    Window:_option(head, "Gifts to look for", px(15, 0), dim(0.5, -15, 1, 0))
+    local count = Window:_label(head, "", dim(0.5, 0, 0, 0), dim(0.5, -15, 1, 0), "Light")
+    count.TextXAlignment = Enum.TextXAlignment.Right
+    local panel = make("Frame", row, {
+        BackgroundTransparency = 1, Position = px(10, 54), Size = dim(1, -20, 0, 280), Visible = false,
+    })
+    local function field(parent, position, size, hint)
+        local box = make("TextBox", parent, {
+            Position = position, Size = size, BorderSizePixel = 0,
+            ClearTextOnFocus = false, Text = "", PlaceholderText = hint,
+            Font = Enum.Font.Gotham, TextSize = 13, ClipsDescendants = true,
+        })
+        make("UICorner", box, {CornerRadius = UDim.new(0, 7)})
+        Window:_bindColor(box, "BackgroundColor3", "Sidebar")
+        Window:_bindColor(box, "TextColor3", "Light")
+        Window:_bindColor(box, "PlaceholderColor3", "Placeholder")
+        return box
+    end
+    local filter = field(panel, px(0, 0), dim(1, -162, 0, 34), "Filter gift names")
+    local all = button(panel, "Select all", dim(1, -158, 0, 0), px(85, 34))
+    local clear = button(panel, "Clear", dim(1, -73, 0, 0), px(73, 34))
+    local list = make("ScrollingFrame", panel, {
+        Position = px(0, 66), Size = dim(1, 0, 0, 210), ScrollBarThickness = 4,
+        BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = px(0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+    })
+    make("UIListLayout", list, {SortOrder = Enum.SortOrder.LayoutOrder})
+    local empty = Window:_label(list, "No matching gifts", px(0, 0), dim(1, 0, 0, 42), "TextMuted")
+    empty.Visible = false
+    local columns = {price = 0.48, black = 0.74}
+    for key, x in pairs(columns) do
+        local label = Window:_label(panel, key == "price" and "Max price" or "BB max",
+            dim(x, 0, 0, 34), dim(0.26, -8, 0, 32), "TextMuted")
+        label.TextXAlignment = Enum.TextXAlignment.Center
+        label.TextSize = 13
+    end
+
+    local control, rows, values = {}, {}, {}
+    local opened, rendering = false, false
+    local function updateCount()
+        local n = 0
+        for _, item in pairs(values) do if item.selected then n += 1 end end
+        count.Text = n .. " selected  " .. (opened and "▴" or "▾")
+    end
+    function control:Get()
+        return values
+    end
+    function control:Set(nextValues, silent)
+        values = nextValues
+        rendering = true
+        for name, widgets in pairs(rows) do
+            local item = values[name]
+            local selected = item and item.selected
+            widgets.pick.Text = (selected and "✓  " or "○  ") .. name
+            widgets.pick.BackgroundTransparency = selected and 0.82 or 1
+            for key in pairs(columns) do
+                local text = item and item[key] or ""
+                if widgets[key].Text ~= text then widgets[key].Text = text end
+            end
+        end
+        rendering = false
+        updateCount()
+        if not silent then options.Callback(values) end
+    end
+    local function edit(nextValues, name, key, value)
+        local old = nextValues[name]
+        local item = old and table.clone(old) or {selected = false, price = "", black = ""}
+        item[key] = value
+        if key ~= "selected" and value ~= "" then item.selected = true end
+        nextValues[name] = item
+    end
+    for index, name in ipairs(giftNames) do
+        local line = make("Frame", list, {
+            LayoutOrder = index, Size = dim(1, 0, 0, 42), BackgroundTransparency = 1,
+        })
+        local pick = button(line, "", px(0, 3), dim(0.48, -5, 0, 36))
+        pick.TextXAlignment = Enum.TextXAlignment.Left
+        make("UICorner", pick, {CornerRadius = UDim.new(0, 7)})
+        Window:_bindColor(pick, "BackgroundColor3", "Accent")
+        local widgets = {line = line, pick = pick}
+        rows[name] = widgets
+        pick.Activated:Connect(function()
+            local nextValues = table.clone(values)
+            edit(nextValues, name, "selected", not (values[name] and values[name].selected))
+            control:Set(nextValues)
+        end)
+        for key, x in pairs(columns) do
+            local box = field(line, dim(x, 0, 0, 4), dim(0.26, -8, 0, 34), key == "price" and "Any" or "Default")
+            widgets[key] = box
+            box:GetPropertyChangedSignal("Text"):Connect(function()
+                if rendering then return end
+                local previous = values[name] and values[name][key] or ""
+                if box.Text == previous then return end
+                if not validPrice(box.Text) then box.Text = previous return end
+                local nextValues = table.clone(values)
+                edit(nextValues, name, key, box.Text)
+                control:Set(nextValues)
+            end)
+        end
+    end
+    filter:GetPropertyChangedSignal("Text"):Connect(function()
+        local query, matches = filter.Text:lower(), 0
+        for name, widgets in pairs(rows) do
+            widgets.line.Visible = name:lower():find(query, 1, true) ~= nil
+            if widgets.line.Visible then matches += 1 end
+        end
+        empty.Visible = matches == 0
+        all.Text = query == "" and "Select all" or "Add shown"
+        list.CanvasPosition = Vector2.zero
+    end)
+    local function selectShown(selected)
+        local nextValues = table.clone(values)
+        for name, widgets in pairs(rows) do
+            if widgets.line.Visible then edit(nextValues, name, "selected", selected) end
+        end
+        control:Set(nextValues)
+    end
+    all.Activated:Connect(function() selectShown(true) end)
+    clear.Activated:Connect(function() selectShown(false) end)
+    head.Activated:Connect(function()
+        opened = not opened
+        updateCount()
+        if opened then panel.Visible = true end
+        Window:_tween(row, "Size", dim(1, -5, 0, opened and 342 or 54), 0.25, function()
+            panel.Visible = opened
+        end)
+    end)
+    control:Set(options.Default, true)
+    return control
+end
+
+local function buildMarket(Market)
+    Market:CreateSection("Modes | Management")
+    Market:CreateInfoBox({
+        Name = "Market preview",
+        Text = "These settings only save your preferences. Searches and purchases are inactive.",
+    })
+    setting(Market, "market_mode", "Dropdown", {
+        Name = "Mode", Items = {"Auctions", "Market", "Gifts"}, Default = "Market",
+    })
+    setting(Market, "market_mode_active", "Toggle", {Name = "Enable selected mode", Default = false})
+    setting(Market, "autobuy_allowed", "Toggle", {Name = "Allow Auto-Buy", Default = false})
+
+    Market:CreateSection("Market | Looking for")
+    local summary
+    local function refreshSummary()
+        local lines = {}
+        local gifts = parameters.gift_types_in_look or {}
+        for _, name in ipairs(giftNames) do
+            local item = gifts[name]
+            if item and item.selected then
+                local price = item.price ~= "" and "Max " .. item.price or "Any price"
+                local line = name .. "   ·   " .. price
+                if parameters.cheap_black_backgrounds then
+                    local bb = item.black ~= "" and item.black or parameters.black_background_max
+                    line ..= "   ·   BB " .. (bb and bb ~= "" and bb or "Any")
+                end
+                table.insert(lines, line)
+            end
+        end
+        summary.Text = #lines == 0 and "Choose gifts or enter a price to select one. Blank prices have no limit."
+            or table.concat(lines, "\n")
+    end
+    setting(Market, "gift_types_in_look", "GiftPicker", {
+        Factory = createGiftPicker, Validate = validGifts, Default = {}, Callback = refreshSummary,
+    })
+    summary = Market:CreateInfoBox({Name = "Selected gifts"})
+    refreshSummary()
+    Market:CreateSection("Black backgrounds")
+    setting(Market, "cheap_black_backgrounds", "Toggle", {
+        Name = "Look for cheap black backgrounds", Default = false, Callback = refreshSummary,
+    })
+    local fallback = setting(Market, "black_background_max", "TextBox", {
+        Name = "Default BB max", Default = "", Placeholder = "Any price", Validate = validPrice,
+        Callback = refreshSummary,
+    })
+    local previous = ""
+    Window:_connect(fallback:GetPropertyChangedSignal("Text"), function()
+        if not validPrice(fallback.Text) then fallback.Text = previous return end
+        previous = fallback.Text
+        refreshSummary()
+    end)
+    Market:CreateInfoBox({
+        Name = "Black background (BB) prices",
+        Text = "Set a default maximum for black backgrounds. A gift’s BB max overrides this amount when the filter is on.",
+    })
+end
+
 local function buildSettings(Settings)
     buildConfigManager(Settings)
     Settings:CreateSection("Keyboard")
@@ -2247,10 +2511,12 @@ local function buildInterface(AreumUI)
     stage("Interface", "Building navigation")
     local Home = Window:CreateTab("Home", "Home")
     Window:CreateTab("General", "Code")
+    local Market = Window:CreateTab("Market", "Folder")
     local Settings = Window:CreateTab("Settings", "Settings")
 
     stage("Interface", "Preparing controls")
     buildHome(Home, AreumUI)
+    buildMarket(Market)
     stage("Interface", "Applying appearance")
     Window:SelectTab("Home")
 
